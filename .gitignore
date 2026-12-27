@@ -7,6 +7,6 @@ dist/
 build/
 *.egg-info/
 .pytest_cache/
-outputs/
-data/
+/outputs/
+/data/
 .DS_Store
