@@ -534,7 +534,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
         <p>{page_subtitle}</p>
       </div>
       <a class="gh-link" href="https://github.com/orchardbirds/lunarsfs" target="_blank" rel="noopener">GitHub ↗</a>
-      <a class="gh-link" href="https://pypi.org/project/lunarsfs/" target="_blank" rel="noopener">PyPI v0.3.0 ↗</a>
+      <a class="gh-link" href="https://pypi.org/project/lunarsfs/" target="_blank" rel="noopener">PyPI v0.4.0 ↗</a>
     </div>
     {site_pills_block}
   </div>
