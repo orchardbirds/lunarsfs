@@ -160,7 +160,16 @@ def test_macro_wall_bounce_radiosity_and_polar_ephemeris() -> None:
     assert h_floor.grad is not None and torch.isfinite(h_floor.grad).all()
 
     bf_aniso = compute_macro_wall_bounce_field(
-        macro_dem, scale_m, (-Hm * scale_m / 2, Hm * scale_m / 2), (0.0, 0.0), 0.0, sun_vecs, top_k=16, anisotropic_wall=True
+        macro_dem,
+        scale_m,
+        (-Hm * scale_m / 2, Hm * scale_m / 2),
+        (0.0, 0.0),
+        0.0,
+        sun_vecs,
+        top_k=16,
+        anisotropic_wall=True,
+        two_bounce_wall=True,
+        wall_albedo_map=torch.full_like(macro_dem, 0.14),
     )
     h_floor2 = torch.zeros((24, 24), requires_grad=True)
     w_res = torch.zeros_like(bf_aniso.light_weights, requires_grad=True)

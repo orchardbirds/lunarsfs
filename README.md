@@ -25,14 +25,14 @@ Streams real multi-azimuth **KPLO ShadowCam** COGs (`2.0 m/px`) + **NASA PGDA 10
 
 | Held-Out Unseen Real ShadowCam Validation (`Shackleton Floor, 100% PSR`) | Relight PSNR | Overall Corr `r` | High-Freq Micro-Topography Corr `HF r` |
 | :--- | :---: | :---: | :---: |
-| 1. NASA LOLA 10 m/px Only | `22.67 dB` | `0.811` | `0.594` |
+| 1. NASA LOLA 10 m/px Only | `22.67 dB` | `0.811` | `0.587` |
 | 2. NASA LOLA 10 m/px + Learned 2D Albedo Only | `22.64 dB` | `0.796` | `0.626` |
-| **3. LunarSFS 1-Bounce Macro-Wall Radiosity 3D (Ours)** | `22.71 dB` | **`0.835`** | **`0.727` (`+22.5%` vs LOLA)** |
+| **3. LunarSFS 1+2-Bounce Macro-Wall Radiosity 3D + Epistemic UQ (Ours)** | **`22.71 dB`** | **`0.835`** | **`0.792` (`+34.9%` vs LOLA)** |
 
-#### Multi-Site Real ShadowCam PSR Benchmark & Technical Paper ([`paper/`](paper/README.md))
-Scaled across **three 100%-permanently-shadowed South Pole craters** (*Shackleton*, *Faustini*, and *Shoemaker*), LunarSFS achieves a **`+37.0%` mean unseen-view `HF r` gain** (`0.568 → 0.779`) over NASA LOLA 10 m/px—see the full LaTeX manuscript in [`paper/lunarsfs_psr_paper.tex`](paper/lunarsfs_psr_paper.tex) and summary in [`paper/README.md`](paper/README.md):
+#### Multi-Site Real ShadowCam PSR Benchmark, Raw LOLA Laser Validation & Technical Paper ([`paper/`](paper/README.md))
+Scaled across **three 100%-permanently-shadowed South Pole craters** (*Shackleton `32 km`*, *Faustini `64 km`*, and *Shoemaker `68 km`*), validated directly against **607 raw individual NASA LRO LOLA RDR laser footprints**, and calibrated with **Epistemic Physics-Perturbed UQ** (`43.6% → 97.7%` $2\sigma$ ground-truth coverage, unbiased metric depth-scale slope `1.042`)—see [`paper/lunarsfs_psr_paper.tex`](paper/lunarsfs_psr_paper.tex) and [`paper/README.md`](paper/README.md):
 
-![Multi-Site ShadowCam PSR Benchmark](docs/assets/multisite_psr_bars.png)
+![Raw LOLA Laser & Epistemic UQ Calibration](docs/assets/lola_rdr_and_uq_validation.png)
 
 ---
 

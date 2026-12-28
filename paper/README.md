@@ -20,7 +20,19 @@ Evaluated strictly on held-out unseen real KPLO ShadowCam orbits (frozen 3D heig
 ![Multi-Site ShadowCam Bar Chart](figures/multisite_psr_bars.png)
 ![Multi-Site ShadowCam Visual Comparison](figures/multisite_psr_visual.png)
 
-#### 2. Key Scientific Findings
+#### 2. Full-Diameter (32–68 km) 1+2-Bounce, Raw NASA LOLA RDR Laser Validation & Epistemic UQ
+Validating directly against **607 strict interior raw NASA LRO LOLA RDR individual laser-altimetry pulses** (queried from NASA PDS ODE GDS) plus a controlled Shackleton-scale synthetic metric benchmark with realistic unmodeled wall-albedo & 2-bounce misspecification:
+
+| Validation Target (`100%` PSR) | Full Macro Rim | LOLA `HF r` | **1+2-Bounce `HF r`** | Raw LOLA RDR Shots | Data-Only UQ (`2σ` cov) | **Epistemic Physics-Perturbed UQ (`2σ` cov)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Shackleton Crater** | `32 km` (`+4.52 km`) | `0.587` | **`0.792` (`+34.9%`)** | `249` shots (`1.25 m` RMSE) | `9.6%` (`σ=0.06 m`) | **`60.6%`** (`σ=0.39 m`, **6.3×**) |
+| **Faustini Crater** | `64 km` (`+3.93 km`) | `0.645` | **`0.799` (`+23.9%`)** | `187` shots (`1.69 m` RMSE) | `15.5%` (`σ=0.09 m`) | **`54.0%`** (`σ=0.46 m`, **3.5×**) |
+| **Shoemaker Crater** | `68 km` (`+6.12 km`) | `0.508` | **`0.738` (`+45.3%`)** | `171` shots (`1.44 m` RMSE) | `13.5%` (`σ=0.10 m`) | **`45.0%`** (`σ=0.44 m`, **3.3×**) |
+| **Synthetic Shackleton Truth** | `32 km` (`±18%` wall err) | — | **`0.199 m` RMSE (`-51.3%`)** | Depth slope **`1.042`** (`r=0.905`) | `43.6%` (`σ=0.03 m`) | **`97.7%`** (`σ=0.32 m`, target `95.4%`) |
+
+![Raw LOLA RDR & Epistemic UQ Validation](figures/lola_rdr_and_uq_validation.png)
+
+#### 3. Key Scientific Findings
 - **37.0% Mean Unseen-View Gain in 100% Permanent Darkness:** Two-scale macro-wall 1-bounce radiosity + LOLA-anchored FFT pre-alignment recovers 2.0 m/px floor craters and scarps invisible in NASA's 10 m/px LOLA DEM across all three South Pole PSR craters.
 - **Azimuth Diversity Breaks Albedo-Slope Degeneracy:** Where multi-azimuth wall bounce shifts lighting direction significantly (Shackleton `180°` reversal, Shoemaker `57°` spread), 3D radiosity decisively beats the frozen-LOLA 2D albedo baseline; in single-azimuth clusters (Faustini), 2D albedo can partially memorize single-sided shading—quantifying a clear observability criterion ($\ge 90^\circ$ bounce-azimuth span) for future ShadowCam DEM campaigns.
 - **Isotropic 1-Bounce Generalizes Better Than High-Capacity Anisotropic Residuals:** Extended rough crater walls act like smooth integrated emitters; adding per-view directional residual parameters slightly overfits when $N_{\text{train}} \le 4$ (`0.779` vs `0.761`).

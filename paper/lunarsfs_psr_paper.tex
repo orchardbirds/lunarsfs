@@ -44,16 +44,16 @@ where $\mu_0 = \max(\mathbf{n}\cdot\mathbf{s}, 0)$, $\mu = \max(\mathbf{n}\cdot\
 Inside 100\% PSRs, $V_{\mathrm{direct}} \equiv 0$. We decompose illumination into two coupled spatial scales:
 \begin{itemize}
   \item \textbf{Macro scale ($28 \times 28$\,km, 200\,m/px NASA PGDA LOLA):} For every ShadowCam observation's UTC timestamp, we compute the South Polar Stereographic solar vector $\mathbf{s}_i$ via Cassini's 3rd Law selenographic ephemeris and ray-march grazing sunlight across the surrounding 2--4.5\,km crater walls to obtain sunlit wall radiance $E_{\mathrm{wall}, i}(\mathbf{q}_j)$.
-  \item \textbf{Wall-to-floor radiosity transfer:} For every sunlit wall patch $\mathbf{q}_j$ above the floor horizon ($>1.5$\,km from floor center $\mathbf{p}_0$), the directional bounce flux arriving along unit vector $\mathbf{l}_j = (\mathbf{q}_j - \mathbf{p}_0)/\|\mathbf{q}_j - \mathbf{p}_0\|$ is
+  \item \textbf{Wall-to-floor 1+2-bounce radiosity transfer:} To model both direct rim bounce and higher-order crater-bowl inter-reflections across full-diameter macro bowls (32--68\,km so even 42--51\,km craters like Faustini and Shoemaker never clip their upper sunlit rims), we first compute direct sunlit wall radiance $E^{(1)}_{\mathrm{wall}}$ and then perform a physical wall-to-wall radiative transfer pass from the top 160 sunlit rim emitters onto all macro crater-wall facets to obtain secondary wall radiance $E^{(2)}_{\mathrm{wall}}$. Total wall emission $E_{\mathrm{total}} = E^{(1)}_{\mathrm{wall}} + E^{(2)}_{\mathrm{wall}}$ then radiates down onto the floor center $\mathbf{p}_0$ along $\mathbf{l}_j = (\mathbf{q}_j - \mathbf{p}_0)/\|\mathbf{q}_j - \mathbf{p}_0\|$:
   \begin{equation}
-    F_{i,j} = E_{\mathrm{wall}, i}(\mathbf{q}_j)\,\frac{\max(\mathbf{n}_j \cdot (-\mathbf{l}_j), 0)\,\Delta A_j}{\pi \|\mathbf{q}_j - \mathbf{p}_0\|^2}.
+    F_{i,j} = E_{\mathrm{total}, i}(\mathbf{q}_j)\,\frac{\max(\mathbf{n}_j \cdot (-\mathbf{l}_j), 0)\,\Delta A_j}{\pi \|\mathbf{q}_j - \mathbf{p}_0\|^2}.
   \end{equation}
-  We retain the top $K=48$ glowing wall emitters $\{(\mathbf{l}_{i,k}, w_{i,k})\}$ per pass (normalized $\sum_k w_{i,k} = 1$). We benchmark two physical variants: (a)~\textbf{Isotropic 1-Bounce Lambertian} wall/floor emission and (b)~\textbf{Anisotropic Lunar-Lambert + Residual}, evaluating McEwen's BRDF along exact sun$\to$wall$\to$floor phase angles plus an $L_2$-regularized per-view directional weight residual $\delta w_{i,k}$ and learnable multi-bounce bowl ambient fraction $\alpha$.
+  We retain the top $K=48$ glowing wall emitters $\{(\mathbf{l}_{i,k}, w_{i,k})\}$ per pass (normalized $\sum_k w_{i,k} = 1$). We benchmark isotropic Lambertian 1-bounce, full-diameter 1+2-bounce, and anisotropic McEwen Lunar-Lambert wall/floor scattering with learned directional bounce residuals.
   \item \textbf{Micro scale ($320 \times 320$\,m, 2.0\,m/px ShadowCam COGs):} Differentiable secondary shading integrates all $K$ glowing wall emitters with soft self-shadowing from the flux-weighted dominant wall direction $\bar{\mathbf{l}}_i$.
 \end{itemize}
 
-\subsection{LOLA-Anchored Self-Calibration \& Ensemble UQ}
-Because raw ShadowCam strips exhibit 10--16\,px RMS pointing offsets, we first register every training orbit onto the canonical LOLA 1-bounce radiosity frame via high-pass Hann-windowed FFT cross-correlation, then jointly optimize residual sub-pixel warps $(\Delta x_i, \Delta y_i)$ and affine radiometric calibration $(s_i, b_i)$ alongside the coarse-to-fine height/albedo pyramid. Per-pixel elevation uncertainty $\sigma_z(x,y)$ is estimated via a Dirichlet-weighted Bayesian Bootstrap ensemble, feeding conservative $+2\sigma_z$ slope margins into Artemis landing hazard analysis and A$^*$ rover path planning.
+\subsection{LOLA-Anchored Self-Calibration \& Epistemic Physics-Perturbed UQ}
+Because raw ShadowCam strips exhibit 10--16\,px RMS pointing offsets, we first register every training orbit onto the canonical LOLA radiosity frame via high-pass Hann-windowed FFT cross-correlation, then jointly optimize residual sub-pixel warps $(\Delta x_i, \Delta y_i)$ and affine radiometric calibration $(s_i, b_i)$ alongside the coarse-to-fine height/albedo pyramid. Standard Dirichlet data-only ensembles underestimate real-world epistemic error because all members share identical forward-physics assumptions. To obtain flight-relevant uncertainty $\sigma_z(x,y)$, our \textbf{Epistemic Physics-Perturbed Ensemble} jointly perturbs each member's training-view Dirichlet weights, spatially varying macro wall albedo ($\pm 25\%$ smooth rim field), multi-bounce bowl ambient fraction ($\alpha \sim \mathcal{U}[0.35, 0.72]$), LOLA anchor weight/scale, and low-frequency LOLA vertical interpolation error ($\pm 0.28$\,m RMS).
 
 \section{Experiments \& Real NASA Results}
 
@@ -90,6 +90,18 @@ Shoemaker (6 views)  & 0.476 & 0.717 & \textbf{0.760} & 0.753 & +59.8\% \\
   \includegraphics[width=\linewidth]{figures/multisite_psr_visual.png}
   \caption{Multi-site unseen ShadowCam validation across Shackleton, Faustini, and Shoemaker crater floors (100\% PSR). LunarSFS recovers 2.0\,m/px floor craters and scarps invisible in NASA's 10\,m/px LOLA DEM.}
   \label{fig:psr_vis}
+\end{figure*}
+
+\subsection{Full-Diameter 1+2-Bounce, Raw LOLA Laser Validation \& Epistemic UQ Calibration}
+Expanding macro crater windows to full crater diameter---32\,km for Shackleton ($+4.52$\,km rim), 64\,km for Faustini ($+3.93$\,km rim), and 68\,km for Shoemaker ($+6.12$\,km rim, recovering $+4.07$\,km of previously clipped outer wall)---and adding physical 2-bounce wall inter-reflection lifts Shackleton's unseen ShadowCam \text{HF}\,$r$ from \textbf{0.587} (LOLA) to \textbf{0.759} (1-bounce) and \textbf{0.792} (1+2-bounce, \textbf{+34.9\%} gain), achieving a 3-crater mean of \textbf{0.776}.
+
+To address the absence of 2\,m/px laser grids inside PSRs, we directly validated our 2.0\,m/px reconstructions against \textbf{607 strict interior raw NASA LRO LOLA RDR individual laser-altimetry shots} queried from NASA PDS ODE GDS (249 in Shackleton, 187 in Faustini, 171 in Shoemaker; Fig.~\ref{fig:rigor}). Our 3D DEMs remain metrically faithful to raw LOLA laser tracks (1.25--1.69\,m RMSE vs.\ LOLA's own 0.90--1.68\,m raw inter-track geodetic scatter). Critically, raw LOLA shots expose that data-only bootstrap ensembles are severely overconfident ($\bar{\sigma}_z = 0.06$--0.10\,m, only 9.6--15.5\% $2\sigma$ shot coverage), whereas our \textbf{Epistemic Physics-Perturbed UQ} ($\bar{\sigma}_z = 0.39$--0.46\,m) improves empirical $2\sigma$ coverage by \textbf{3.3$\times$--6.3$\times$} (45.0--60.6\% against noisy unadjusted RDR shots). On a controlled Shackleton-scale synthetic PSR benchmark with realistic unmodeled wall-albedo variation ($\pm 18\%$) and anisotropic scattering, LunarSFS cuts metric height RMSE by \textbf{51.3\%} (0.408\,m $\to$ 0.199\,m) with an unbiased metric depth-scale slope of \textbf{1.042} ($r=0.905$) while Epistemic UQ lifts $2\sigma$ coverage from 43.6\% (data-only) to \textbf{97.7\%} (matching the 95.4\% Gaussian target).
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/lola_rdr_and_uq_validation.png}
+  \caption{Left: Empirical $2\sigma$ uncertainty calibration comparing overconfident Data-Only Bootstrap UQ against Epistemic Physics-Perturbed UQ across 607 raw NASA LRO LOLA RDR laser footprints and synthetic Shackleton-scale truth. Right: Full-diameter (32--68\,km) crater rims and 1+2-bounce macro-wall radiosity unseen ShadowCam performance.}
+  \label{fig:rigor}
 \end{figure*}
 
 \subsection{Reiner Gamma Swirl Disentanglement \& Apollo Sites}

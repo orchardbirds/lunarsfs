@@ -100,8 +100,8 @@ def fetch_polar_shadowcam_stack(
     size_px: int = 160,
     pixel_scale: float = 2.0,
     max_views: int = 8,
-    macro_extent_m: float = 28000.0,
-    macro_size_px: int = 140,
+    macro_extent_m: float = 64000.0,
+    macro_size_px: int = 160,
     site_name: str | None = None,
     verbose: bool = True,
 ) -> Path:
