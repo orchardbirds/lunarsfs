@@ -3,13 +3,16 @@
 **Turning Moon shadows into 3D.**
 
 [![CI](https://img.shields.io/badge/tests-15%20passing-brightgreen)](#testing)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/orchardbirds/lunarsfs/blob/main/notebooks/quickstart.ipynb)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![PyTorch](https://img.shields.io/badge/PyTorch-MPS%20%7C%20CUDA%20%7C%20CPU-ee4c2c)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **LunarSFS** is a pure-Python, Apple-Silicon-friendly (`MPS` / `CUDA` / `CPU`) toolkit for **differentiable lunar photometric stereo, sub-meter 3D reconstruction, real ShadowCam Permanently Shadowed Region (PSR) radiosity, and uncertainty-aware landing hazard analysis**—streaming real NASA LRO & KPLO spacecraft data without heavy USGS ISIS setup.
 
-> **Live Interactive 3D WebGL2 Demo:** **[orchardbirds.github.io/lunarsfs](https://orchardbirds.github.io/lunarsfs/)** (or open [`docs/index.html`](docs/index.html) locally) — orbit in 3D, drag the Sun at 60 FPS, click **Plot Start → Goal** for uncertainty-aware **Artemis Rover A\* path planning** with live elevation/slope cross-sections, inspect **Lunar Day Solar Visibility %**, and click landmark pins across **Shackleton Crater's 100% Permanently Shadowed Floor**, **Apollo 17 (*Challenger* LM)**, **Apollo 11 (*Eagle* LM)**, and a polar PSR crater.
+> **Live Interactive 3D WebGL2 Demo:** **[orchardbirds.github.io/lunarsfs](https://orchardbirds.github.io/lunarsfs/)** (or open [`docs/index.html`](docs/index.html) locally) — orbit in 3D, drag the Sun at 60 FPS, click **Plot Start → Goal** for uncertainty-aware **Artemis Rover A\* path planning** with live elevation/slope cross-sections, inspect **Lunar Day Solar Visibility %**, and explore **6 real & physics-benchmark lunar sites**: **Shackleton PSR**, **Apollo 17 (*Challenger* LM)**, **Apollo 11 (*Eagle* LM)**, **Artemis III Connecting Ridge**, **Reiner Gamma Swirl**, and **Polar PSR 1-Bounce Radiosity**.
+
+![LunarSFS Live 360° Lunar Day Relighting](docs/assets/lunarsfs_relight.gif)
 
 ---
 
@@ -24,7 +27,12 @@ Streams real multi-azimuth **KPLO ShadowCam** COGs (`2.0 m/px`) + **NASA PGDA 10
 | :--- | :---: | :---: | :---: |
 | 1. NASA LOLA 10 m/px Only | `22.67 dB` | `0.811` | `0.594` |
 | 2. NASA LOLA 10 m/px + Learned 2D Albedo Only | `22.64 dB` | `0.796` | `0.626` |
-| **3. LunarSFS 1-Bounce Macro-Wall Radiosity 3D (Ours)** | `22.59 dB` | **`0.824`** | **`0.715` (`+20.4%` vs LOLA)** |
+| **3. LunarSFS 1-Bounce Macro-Wall Radiosity 3D (Ours)** | `22.71 dB` | **`0.835`** | **`0.727` (`+22.5%` vs LOLA)** |
+
+#### Multi-Site Real ShadowCam PSR Benchmark & Technical Paper ([`paper/`](paper/README.md))
+Scaled across **three 100%-permanently-shadowed South Pole craters** (*Shackleton*, *Faustini*, and *Shoemaker*), LunarSFS achieves a **`+37.0%` mean unseen-view `HF r` gain** (`0.568 → 0.779`) over NASA LOLA 10 m/px—see the full LaTeX manuscript in [`paper/lunarsfs_psr_paper.tex`](paper/lunarsfs_psr_paper.tex) and summary in [`paper/README.md`](paper/README.md):
+
+![Multi-Site ShadowCam PSR Benchmark](docs/assets/multisite_psr_bars.png)
 
 ---
 
@@ -37,6 +45,18 @@ Streams calibrated multi-illumination LRO LROC `NAC_PHO` imagery + `2 m/px` NASA
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | **Apollo 17 — Taurus-Littrow** | `1.40 m/px` | `0.435 m` | **`0.339 m` (`-21.9%`)** | **`20.41 dB`** | *Challenger* LM descent stage (`E 128 m, S 100 m`) |
 | **Apollo 11 — Tranquility Base** | `0.40 m/px` | `0.155 m` | `0.225 m` *(resolves 40 cm craters beyond 2 m stereo ref)* | **`28.22 dB`** | *Eagle* LM descent stage (`E 36 m, S 32 m`) |
+| **Reiner Gamma — Lunar Swirl** | `1.00 m/px` | `2.665 m` *(Const-Albedo SFS)* | **`0.300 m` (`-88.7%`)** | **`26.11 dB`** | Clean albedo vs. topography disentanglement on bright magnetic swirl |
+
+---
+
+### 3. Reiner Gamma Lunar Swirl Disentanglement & Artemis III South Pole Reconnaissance
+Classic constant-albedo shape-from-shading hallucinates severe fake topography (`2.66 m` RMSE) across **Reiner Gamma's** bright magnetic swirl; LunarSFS's joint multi-resolution albedo + height optimization cuts height error by **88.7%** (`0.30 m` RMSE vs. NASA's 5 m stereo DTM, `26.1 dB` held-out relighting):
+
+![Reiner Gamma Albedo vs Topography Disentanglement](docs/assets/reiner_gamma_ablation.png)
+
+On NASA's official **Artemis III Shackleton–de Gerlache Connecting Ridge** (`-89.45°S, 222.70°E`, `10 m/px` PGDA LOLA + official `LPSR`), LunarSFS certifies a **100% sunlit Peak of Eternal Light landing pad** (`+2σ` slope `2.2°`) with a **1,009 m rover traverse** straight to an official permanently shadowed cold-trap crater:
+
+![Artemis III Connecting Ridge Reconnaissance](docs/assets/artemis3_recon_dashboard.png)
 
 ---
 

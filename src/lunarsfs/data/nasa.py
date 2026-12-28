@@ -321,7 +321,9 @@ def _discover_stereo_dtm_url(
             if not fname.upper().endswith(".TIF") or "DTM" not in fname.upper():
                 continue
             # Prefer higher resolution (smaller pixel scale); parse e.g. NAC_DTM_...
-            res_m = float(p.get("Map_scale") or 5.0)
+            res_m = float(p.get("Map_scale") or 0.0)
+            if res_m <= 0.0:
+                res_m = 5.0
             # Rewrite ASU PDS URL to NASA AWS Cloud PDS mirror when path matches SDP/NAC_DTM/...
             m = re.search(r"(NAC_DTM/[^\s]+?\.TIF)$", url, flags=re.IGNORECASE)
             cloud_url = f"{NASA_CLOUD_LROC_BASE}/{m.group(1)}" if m else url
@@ -670,6 +672,9 @@ def fetch_lunar_coordinate_stack(
         for dtm_url in dtm_urls:
             try:
                 with rasterio.open("/vsicurl/" + dtm_url) as dtm_src:
+                    actual_res = float(abs(dtm_src.res[0])) if dtm_src.res else 0.0
+                    if actual_res > 0.0:
+                        dtm_res_label = f"{actual_res:.0f} m/px" if actual_res >= 1.0 else f"{actual_res:.1f} m/px"
                     if dtm_src.crs is not None:
                         d_left, d_bottom, d_right, d_top = transform_bounds(
                             target_crs_wkt, dtm_src.crs, left, bottom, right, top

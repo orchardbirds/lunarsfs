@@ -152,9 +152,21 @@ def test_macro_wall_bounce_radiosity_and_polar_ephemeris() -> None:
     ang_diff = abs(((az0 - az1 + 180.0) % 360.0) - 180.0)
     assert ang_diff > 140.0
 
-    # Micro bounce renderer must propagate gradients to PSR floor height
+    # Micro bounce renderer must propagate gradients to PSR floor height (both isotropic & anisotropic!)
     h_floor = torch.zeros((24, 24), requires_grad=True)
     a_floor = torch.full((24, 24), 0.12)
     imgs = render_macro_bounce_images(h_floor, a_floor, bf, pixel_scale=2.0, shadow_steps=12)
     imgs.mean().backward()
     assert h_floor.grad is not None and torch.isfinite(h_floor.grad).all()
+
+    bf_aniso = compute_macro_wall_bounce_field(
+        macro_dem, scale_m, (-Hm * scale_m / 2, Hm * scale_m / 2), (0.0, 0.0), 0.0, sun_vecs, top_k=16, anisotropic_wall=True
+    )
+    h_floor2 = torch.zeros((24, 24), requires_grad=True)
+    w_res = torch.zeros_like(bf_aniso.light_weights, requires_grad=True)
+    imgs2 = render_macro_bounce_images(
+        h_floor2, a_floor, bf_aniso, pixel_scale=2.0, shadow_steps=12, anisotropic_floor=True, bounce_weight_logits=w_res
+    )
+    imgs2.mean().backward()
+    assert h_floor2.grad is not None and torch.isfinite(h_floor2.grad).all()
+    assert w_res.grad is not None and torch.isfinite(w_res.grad).all()

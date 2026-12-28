@@ -69,8 +69,13 @@ def compute_macro_wall_bounce_field(
     target_z_m: float,
     sun_vecs_sp: torch.Tensor,
     top_k: int = 48,
+    anisotropic_wall: bool = False,
 ) -> MacroBounceField:
-    """Ray-march grazing polar sunlight across 28 km Shackleton Crater to get floor bounce lighting."""
+    """Ray-march grazing polar sunlight across 28 km polar crater walls to get floor bounce lighting.
+
+    When `anisotropic_wall=True`, evaluates the exact non-Lambertian McEwen Lunar-Lambert BRDF
+    along the true wall-to-floor emission vector (`dir_j_to_0`) rather than nadir Lambertian emission.
+    """
     device = macro_dem.device
     dtype = macro_dem.dtype
     Hm, Wm = macro_dem.shape
@@ -87,8 +92,7 @@ def compute_macro_wall_bounce_field(
     albedo_wall = torch.full((Hm, Wm), 0.14, device=device, dtype=dtype)
     view_nadir = torch.tensor([0.0, 0.0, 1.0], device=device, dtype=dtype).unsqueeze(0).expand(N, 3)
 
-    # Direct solar illumination on the 28 km Shackleton Crater walls
-    unshadowed = lunar_lambert_reflectance(normals_macro, albedo_wall, sun_vecs_sp, view_nadir)
+    # Direct solar illumination on the 28 km crater walls
     vis_macro = compute_soft_visibility(
         macro_dem,
         sun_vecs_sp,
@@ -96,7 +100,6 @@ def compute_macro_wall_bounce_field(
         max_steps=min(100, Hm // 2 + 25),
         softness=120.0,
     )
-    direct_wall = unshadowed * vis_macro  # (N, Hm, Wm)
 
     # Vector from each macro wall patch j -> floor target p0
     p0 = torch.tensor([target_xy_m[0], target_xy_m[1], target_z_m], device=device, dtype=dtype)
@@ -112,7 +115,23 @@ def compute_macro_wall_bounce_field(
 
     cos_emit = torch.clamp((normals_macro * dir_j_to_0).sum(dim=-1), min=0.0)
     patch_area = macro_pixel_scale * macro_pixel_scale
-    geom_transfer = torch.where(wall_mask, (cos_emit * patch_area / math.pi) / dist2, torch.zeros_like(dist2))
+
+    if anisotropic_wall:
+        # True Lunar-Lambert wall scattering along exact sun -> wall -> floor phase angle!
+        mu0_w = torch.clamp(torch.einsum("hwc,nc->nhw", normals_macro, sun_vecs_sp), min=0.0)
+        mu_w = cos_emit.unsqueeze(0).clamp(min=1e-4)
+        cos_g = torch.einsum("hwc,nc->nhw", dir_j_to_0, sun_vecs_sp).clamp(-1.0, 1.0)
+        g_deg = torch.acos(cos_g) * (180.0 / math.pi)
+        L_w = torch.clamp(1.0 - 0.019 * g_deg + 2.42e-4 * g_deg * g_deg - 1.46e-6 * (g_deg ** 3), 0.0, 1.0)
+        brdf_w = (1.0 - L_w) * mu0_w + L_w * (2.0 * mu0_w / (mu0_w + mu_w + 1e-5))
+        direct_wall = albedo_wall.unsqueeze(0) * brdf_w * vis_macro
+        geom_transfer = torch.where(
+            wall_mask & (cos_emit > 1e-4), (cos_emit * patch_area / math.pi) / dist2, torch.zeros_like(dist2)
+        )
+    else:
+        unshadowed = lunar_lambert_reflectance(normals_macro, albedo_wall, sun_vecs_sp, view_nadir)
+        direct_wall = unshadowed * vis_macro  # (N, Hm, Wm)
+        geom_transfer = torch.where(wall_mask, (cos_emit * patch_area / math.pi) / dist2, torch.zeros_like(dist2))
 
     # Physical bounce flux arriving from every macro wall patch j for each view i
     flux = direct_wall * geom_transfer.unsqueeze(0)  # (N, Hm, Wm)
@@ -155,30 +174,31 @@ def render_macro_bounce_images(
     use_local_shadows: bool = True,
     shadow_steps: int = 36,
     shadow_softness: float = 16.0,
-    ambient_frac: float = 0.55,
+    ambient_frac: float | torch.Tensor = 0.55,
+    anisotropic_floor: bool = False,
+    bounce_weight_logits: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Differentiably render ShadowCam PSR radiance from sunlit macro crater wall emitters.
-
-    Args:
-        height: Floor heightfield (H, W) in meters.
-        albedo: Floor albedo (H, W).
-        bounce: MacroBounceField with K sunlit wall emitters per view.
-        pixel_scale: Meters per pixel.
-        use_local_shadows: Adds soft secondary self-shadowing from dominant glowing wall.
-        ambient_frac: Isotropic sky/multi-bounce dome fraction inside the crater bowl.
-
-    Returns:
-        Predicted ShadowCam radiance tensor of shape (N, H, W).
-    """
+    """Differentiably render ShadowCam PSR radiance from sunlit macro crater wall emitters."""
     normals = height_to_normals(height, pixel_scale=pixel_scale)  # (H, W, 3)
 
-    # Integrate directional Lambertian irradiance over all K sunlit crater wall patches: (N, H, W)
-    # normals: (H, W, 3), light_dirs: (N, K, 3) -> dot: (N, K, H, W)
+    weights = bounce.light_weights
+    if bounce_weight_logits is not None:
+        w_mod = weights * torch.exp(torch.clamp(bounce_weight_logits, -0.65, 0.65))
+        weights = w_mod / w_mod.sum(dim=1, keepdim=True).clamp(min=1e-12)
+
     cos_inc = torch.clamp(torch.einsum("hwc,nkc->nkhw", normals, bounce.light_dirs), min=0.0)
-    irrad = (cos_inc * bounce.light_weights.unsqueeze(-1).unsqueeze(-1)).sum(dim=1)  # (N, H, W)
+    if anisotropic_floor:
+        # Anisotropic McEwen Lunar-Lambert reflectance on the PSR floor under wall bounce rays
+        mu = normals[..., 2].clamp(min=1e-4).unsqueeze(0).unsqueeze(0)  # (1, 1, H, W)
+        g_deg = torch.acos(bounce.light_dirs[..., 2].clamp(-1.0, 1.0)) * (180.0 / math.pi)  # (N, K)
+        L_f = torch.clamp(1.0 - 0.019 * g_deg + 2.42e-4 * g_deg * g_deg - 1.46e-6 * (g_deg ** 3), 0.0, 1.0)
+        L_f = L_f.unsqueeze(-1).unsqueeze(-1)
+        brdf_f = (1.0 - L_f) * cos_inc + L_f * (2.0 * cos_inc / (cos_inc + mu + 1e-5))
+        irrad = (brdf_f * weights.unsqueeze(-1).unsqueeze(-1)).sum(dim=1)
+    else:
+        irrad = (cos_inc * weights.unsqueeze(-1).unsqueeze(-1)).sum(dim=1)  # (N, H, W)
 
     if use_local_shadows:
-        # Extended glowing crater wall casts soft penumbra shadows across floor micro-craters
         vis_soft = compute_soft_visibility(
             height,
             bounce.dominant_dirs,
@@ -186,7 +206,6 @@ def render_macro_bounce_images(
             max_steps=shadow_steps,
             softness=shadow_softness,
         )
-        # Blend directional wall occlusion with multi-bounce diffuse fill inside the bowl
         irrad = irrad * (ambient_frac + (1.0 - ambient_frac) * vis_soft)
     else:
         irrad = irrad * (1.0 - ambient_frac) + ambient_frac * irrad.mean(dim=(1, 2), keepdim=True)
@@ -237,6 +256,8 @@ def _eval_heldout_view(
     bounce_test: MacroBounceField,
     pixel_scale: float,
     align_steps: int = 90,
+    anisotropic_floor: bool = False,
+    ambient_frac: float = 0.55,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Evaluate a frozen (height, albedo) model on unseen real ShadowCam views.
 
@@ -250,7 +271,14 @@ def _eval_heldout_view(
 
     with torch.no_grad():
         raw_pred = render_macro_bounce_images(
-            height_fixed, albedo_fixed, bounce_test, pixel_scale=pixel_scale, use_local_shadows=True, shadow_steps=20
+            height_fixed,
+            albedo_fixed,
+            bounce_test,
+            pixel_scale=pixel_scale,
+            use_local_shadows=True,
+            shadow_steps=20,
+            ambient_frac=ambient_frac,
+            anisotropic_floor=anisotropic_floor,
         )
 
     # Optimize rigid per-view shift (dx, dy) + linear radiometric scale & offset (4 scalars/view!)
@@ -327,12 +355,15 @@ def solve_real_shadowcam_psr(
     ensemble_size: int = 3,
     seed: int = 42,
     verbose: bool = True,
+    anisotropic_wall: bool = False,
+    anisotropic_floor: bool = False,
+    learn_bounce_residual: bool = False,
 ) -> RealShadowCamPSRResult:
-    """Reconstruct 2 m/px 3D floor topography inside Shackleton Crater from real ShadowCam data."""
+    """Reconstruct 2 m/px 3D floor topography inside a polar PSR from real ShadowCam data."""
     device = data.height_lola.device
     t0 = time.perf_counter()
 
-    # 1. Compute real physical 1-bounce illumination from Shackleton's 28 km LOLA rim walls
+    # 1. Compute real physical 1-bounce illumination from the 28 km LOLA rim walls
     sun_train = torch.tensor([v["sun_vec_sp"] for v in data.train_meta], device=device, dtype=torch.float32)
     sun_test = torch.tensor([v["sun_vec_sp"] for v in data.test_meta], device=device, dtype=torch.float32)
 
@@ -344,6 +375,7 @@ def solve_real_shadowcam_psr(
         float(data.height_lola.mean().item()),
         sun_train,
         top_k=48,
+        anisotropic_wall=anisotropic_wall,
     )
     bounce_test = compute_macro_wall_bounce_field(
         data.macro_dem,
@@ -353,6 +385,7 @@ def solve_real_shadowcam_psr(
         float(data.height_lola.mean().item()),
         sun_test,
         top_k=48,
+        anisotropic_wall=anisotropic_wall,
     )
 
     if verbose:
@@ -439,7 +472,12 @@ def solve_real_shadowcam_psr(
     # --- Baseline 1: LOLA 10 m/px Only (Fixed LOLA topography + uniform albedo) ---
     uniform_albedo = torch.full_like(data.height_lola, 0.12)
     pred_lola, met_lola = _eval_heldout_view(
-        data.height_lola, uniform_albedo, data.test_images, bounce_test, data.pixel_scale
+        data.height_lola,
+        uniform_albedo,
+        data.test_images,
+        bounce_test,
+        data.pixel_scale,
+        anisotropic_floor=anisotropic_floor,
     )
 
     # --- Baseline 2: LOLA 10 m/px + Learned 2D Albedo Only (Frozen LOLA geometry!) ---
@@ -473,16 +511,23 @@ def solve_real_shadowcam_psr(
         _, a_raw = alb_only_model(progress=1.0)
         albedo_only = 0.12 + (a_raw - 0.12) * interior_taper
     pred_albedo, met_albedo = _eval_heldout_view(
-        data.height_lola, albedo_only, data.test_images, bounce_test, data.pixel_scale
+        data.height_lola,
+        albedo_only,
+        data.test_images,
+        bounce_test,
+        data.pixel_scale,
+        anisotropic_floor=anisotropic_floor,
     )
 
     # --- Novel Method: LunarSFS 1-Bounce Macro-Wall Radiosity + Self-Calibrating 3D Ensemble ---
     if verbose:
-        print(f"\n--- LunarSFS 1-Bounce Radiosity 3D Ensemble ({ensemble_size} members) ---")
+        mode_tag = "Anisotropic Lunar-Lambert + Residual" if (anisotropic_wall or anisotropic_floor or learn_bounce_residual) else "1-Bounce Radiosity"
+        print(f"\n--- LunarSFS {mode_tag} 3D Ensemble ({ensemble_size} members) ---")
 
     rng = np.random.default_rng(seed)
     member_heights: list[torch.Tensor] = []
     member_albedos: list[torch.Tensor] = []
+    learned_ambients: list[float] = []
     shift_mags: list[float] = []
 
     for m_idx in range(ensemble_size):
@@ -495,11 +540,20 @@ def solve_real_shadowcam_psr(
         model = MultiResHeightAlbedoGrid(data.height_lola, init_albedo=0.12, min_res=16).to(device)
         dx_v, dy_v, sc_v, bias_v = _make_residual_align_params()
 
+        extra_params: list[torch.nn.Parameter] = []
+        bounce_res_p: torch.nn.Parameter | None = None
+        amb_logit_p: torch.nn.Parameter | None = None
+        if learn_bounce_residual:
+            bounce_res_p = torch.nn.Parameter(torch.zeros_like(bounce_train.light_weights))
+            amb_logit_p = torch.nn.Parameter(torch.tensor(0.2, device=device))  # sigmoid(0.2)=0.55
+            extra_params = [bounce_res_p, amb_logit_p]
+
         opt = torch.optim.Adam(
             [
                 {"params": list(model.height_levels.parameters()), "lr": 0.055},
                 {"params": list(model.albedo_levels.parameters()), "lr": 0.004},
                 {"params": [dx_v, dy_v, sc_v, bias_v], "lr": 0.025},
+                *([{"params": extra_params, "lr": 0.015}] if extra_params else []),
             ]
         )
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=0.003)
@@ -511,9 +565,18 @@ def solve_real_shadowcam_psr(
             h_p = data.height_lola + (h_raw - data.height_lola) * interior_taper
             a_p = 0.12 + (a_raw - 0.12) * interior_taper
             softness = 12.0 + 18.0 * prog
+            amb_val: float | torch.Tensor = 0.25 + 0.50 * torch.sigmoid(amb_logit_p) if amb_logit_p is not None else 0.55
 
             pr = render_macro_bounce_images(
-                h_p, a_p, bounce_train, pixel_scale=data.pixel_scale, shadow_steps=20, shadow_softness=softness
+                h_p,
+                a_p,
+                bounce_train,
+                pixel_scale=data.pixel_scale,
+                shadow_steps=20,
+                shadow_softness=softness,
+                ambient_frac=amb_val,
+                anisotropic_floor=anisotropic_floor,
+                bounce_weight_logits=bounce_res_p,
             )
             pr_obs = (
                 warp_images_batch(pr, dx_v.clamp(-4.0, 4.0), dy_v.clamp(-4.0, 4.0))
@@ -529,23 +592,20 @@ def solve_real_shadowcam_psr(
             )
             loss_photo = (per_px.mean(dim=(1, 2)) * w_t).mean()
 
-            # Anchor low-frequency topography strictly to NASA's 10 m/px LOLA DEM
             loss_lola = F.mse_loss(_gaussian_blur_2d(h_p, lola_sigma_px), data.height_lola)
-
-            # Edge-preserving albedo TV + gentle prior toward mean floor albedo
             loss_alb_tv = (a_p[:, 1:] - a_p[:, :-1]).abs().mean() + (a_p[1:, :] - a_p[:-1, :]).abs().mean()
             loss_alb_prior = ((a_p - 0.12) ** 2).mean()
 
-            # Mild height Laplacian suppresses single-pixel ShadowCam noise
             dz = h_p - data.height_lola
             d2x = dz[:, 2:] - 2.0 * dz[:, 1:-1] + dz[:, :-2]
             d2y = dz[2:, :] - 2.0 * dz[1:-1, :] + dz[:-2, :]
             loss_smooth = (d2x * d2x).mean() + (d2y * d2y).mean()
 
-            loss = loss_photo + 0.06 * loss_lola + 0.04 * loss_alb_tv + 0.20 * loss_alb_prior + 0.003 * loss_smooth
+            loss_res_reg = 0.04 * (bounce_res_p ** 2).mean() if bounce_res_p is not None else 0.0
+            loss = loss_photo + 0.06 * loss_lola + 0.04 * loss_alb_tv + 0.20 * loss_alb_prior + 0.003 * loss_smooth + loss_res_reg
             loss.backward()
             torch.nn.utils.clip_grad_norm_(
-                list(model.parameters()) + [dx_v, dy_v, sc_v, bias_v], 2.0
+                list(model.parameters()) + [dx_v, dy_v, sc_v, bias_v] + extra_params, 2.0
             )
             opt.step()
             sched.step()
@@ -567,6 +627,9 @@ def solve_real_shadowcam_psr(
             a_f = 0.12 + (a_raw - 0.12) * interior_taper
             member_heights.append(h_f.detach())
             member_albedos.append(a_f.detach())
+            learned_ambients.append(
+                float((0.25 + 0.50 * torch.sigmoid(amb_logit_p)).item()) if amb_logit_p is not None else 0.55
+            )
             tot_dx = init_train_dx + dx_v.clamp(-4.0, 4.0)
             tot_dy = init_train_dy + dy_v.clamp(-4.0, 4.0)
             shift_mags.append(float(torch.sqrt((tot_dx ** 2 + tot_dy ** 2).mean()).item()))
@@ -576,9 +639,16 @@ def solve_real_shadowcam_psr(
     height_mean = heights_stack.mean(dim=0)
     height_std = heights_stack.std(dim=0, unbiased=True)
     albedo_mean = albedos_stack.mean(dim=0)
+    eval_ambient = float(np.mean(learned_ambients))
 
     pred_3d, met_3d = _eval_heldout_view(
-        height_mean, albedo_mean, data.test_images, bounce_test, data.pixel_scale
+        height_mean,
+        albedo_mean,
+        data.test_images,
+        bounce_test,
+        data.pixel_scale,
+        anisotropic_floor=anisotropic_floor,
+        ambient_frac=eval_ambient,
     )
 
     elapsed = time.perf_counter() - t0

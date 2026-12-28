@@ -52,7 +52,23 @@ def main() -> None:
     a11_rep = json.loads((a11_dir / "report.json").read_text())
     a11_haz = analyze_landing_hazards(a11_h, pixel_scale=0.4, uncertainty=a11_u)
 
-    # 3. Polar PSR Crater — 1-Bounce Radiosity (ShadowCam Mode, 0.50 m/px)
+    # 3. Artemis III — Shackleton–de Gerlache Connecting Ridge (Real NASA PGDA 10 m/px LOLA + LPSR)
+    art_dir = root / "outputs" / "artemis3_connecting_ridge"
+    art_h = _load_tif(art_dir / "artemis3_dem.tif")
+    art_a = _load_tif(art_dir / "artemis3_albedo.tif")
+    art_u = _load_tif(art_dir / "artemis3_uncertainty.tif")
+    art_rep = json.loads((art_dir / "report.json").read_text())
+    art_haz = analyze_landing_hazards(art_h, pixel_scale=10.0, uncertainty=art_u, lander_diameter_m=30.0)
+
+    # 4. Reiner Gamma — Lunar Magnetic Swirl (Real NASA LROC NAC, 1.0 m/px)
+    rg_dir = root / "outputs" / "reiner_gamma"
+    rg_h = _load_tif(rg_dir / "reiner_gamma_dem.tif")
+    rg_a = _load_tif(rg_dir / "reiner_gamma_albedo.tif")
+    rg_u = _load_tif(rg_dir / "reiner_gamma_uncertainty.tif")
+    rg_rep = json.loads((rg_dir / "report.json").read_text())
+    rg_haz = analyze_landing_hazards(rg_h, pixel_scale=1.0, uncertainty=rg_u)
+
+    # 5. Polar PSR Crater — 1-Bounce Radiosity (ShadowCam Mode, 0.50 m/px)
     psr_res = solve_psr_benchmark(size=80, steps=180, seed=101, verbose=False)
     psr_h = psr_res.height_radiosity.cpu().numpy()
     psr_a = psr_res.albedo_radiosity.cpu().numpy()
@@ -193,6 +209,70 @@ def main() -> None:
             },
         },
         {
+            "key": "artemis3_ridge",
+            "title": "Artemis III · Connecting Ridge",
+            "badge": "Real NASA LOLA + LPSR · 10 m/px",
+            "description": (
+                "Official NASA Artemis III candidate region: Shackleton–de Gerlache Connecting Ridge (-89.45°S, 222.70°E, "
+                "1.6 × 1.6 km). Click Demo Traverse to route a rover along the sunlit ridge spine to an official NASA LPSR cold trap, "
+                "and toggle ☀ Lunar Day Vis % at 3°–6° elevation to see the Peak of Eternal Light glow!"
+            ),
+            "metrics_line": (
+                f"10 m/px · Relief {art_rep['relief_m']:.0f} m · Pad Solar (3° el): {art_rep['pad_solar_3deg_pct']:.0f}% · "
+                f"Pad +2σ Slope: {art_rep['pad_ucb_slope_deg']:.1f}° · Traverse {art_rep['traverse_straight_m']:.0f} m"
+            ),
+            "height": art_h,
+            "albedo": art_a,
+            "uncertainty": art_u,
+            "hazard_score": art_haz.ucb_slope_deg,
+            "pixel_scale": 10.0,
+            "default_az": 115.0,
+            "default_el": 5.0,
+            "default_exag": 1.6,
+            "landmarks": art_rep["landmarks"],
+            "rover_mission": art_rep["rover_mission"],
+        },
+        {
+            "key": "reiner_gamma",
+            "title": "Reiner Gamma · Lunar Swirl",
+            "badge": "Real NASA LROC · 1.0 m/px",
+            "description": (
+                "Real NASA LROC NAC photometric stereo over Reiner Gamma (7.50°N, 301.00°E)—a famous bright magnetic anomaly swirl. "
+                "Switch between Albedo and Elevation layers to see how LunarSFS cleanly disentangles swirl brightness from true mare shape (-89% error vs constant-albedo SFS)."
+            ),
+            "metrics_line": (
+                f"1.0 m/px · Joint RMSE {rg_rep['joint_rmse_m']:.2f} m vs Const-Albedo {rg_rep['const_albedo_rmse_m']:.2f} m "
+                f"(-{rg_rep['error_reduction_vs_const_pct']:.0f}%) · Relight {rg_rep['joint_relight_psnr_db']:.1f} dB"
+            ),
+            "height": rg_h,
+            "albedo": rg_a,
+            "uncertainty": rg_u,
+            "hazard_score": rg_haz.ucb_slope_deg,
+            "pixel_scale": 1.0,
+            "default_az": 260.0,
+            "default_el": 22.0,
+            "default_exag": 2.0,
+            "landmarks": [
+                {
+                    "name": "Bright Swirl Ejecta Patch",
+                    "east_m": 62.0,
+                    "south_m": 66.0,
+                    "detail": "High-contrast magnetic-swirl brightness cleanly isolated in the Albedo layer without hallucinating false topography.",
+                },
+                {
+                    "name": "East Mare Depression",
+                    "east_m": 122.0,
+                    "south_m": 92.0,
+                    "detail": "True -3 m terrain slope confirmed against NASA's 5 m/px NAC_DTM_REINER stereo reference (0.30 m RMSE).",
+                },
+            ],
+            "rover_mission": {
+                "start": [22.0, 114.0],
+                "goal": [112.0, 26.0],
+                "max_slope_deg": 12.0,
+            },
+        },
+        {
             "key": "psr",
             "title": "Polar PSR · 1-Bounce Radiosity",
             "badge": "ShadowCam Physics · 0.50 m/px",
@@ -241,6 +321,8 @@ def main() -> None:
     # Copy curated PNG dashboards into docs/assets/ for README showcase
     copies = [
         (root / "outputs" / "shackleton_psr" / "shadowcam_psr_dashboard.png", assets_dir / "shadowcam_psr_dashboard.png"),
+        (root / "outputs" / "artemis3_connecting_ridge" / "artemis3_recon_dashboard.png", assets_dir / "artemis3_recon_dashboard.png"),
+        (root / "outputs" / "reiner_gamma" / "reiner_gamma_ablation.png", assets_dir / "reiner_gamma_ablation.png"),
         (root / "outputs" / "apollo17" / "apollo17_dashboard.png", assets_dir / "apollo17_dashboard.png"),
         (root / "outputs" / "apollo11" / "apollo11_dashboard.png", assets_dir / "apollo11_dashboard.png"),
         (root / "outputs" / "milestone2" / "robust_ablation.png", assets_dir / "robust_ablation.png"),
