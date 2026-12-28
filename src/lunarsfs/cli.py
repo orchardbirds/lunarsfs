@@ -15,6 +15,7 @@ from lunarsfs.data.nasa import (
     fetch_nasa_site_stack,
     load_geotiff_stack,
 )
+from lunarsfs.data.shadowcam import fetch_shackleton_shadowcam_stack, load_shadowcam_psr_stack
 from lunarsfs.data.synthetic import generate_synthetic_lunar_scene
 from lunarsfs.device import get_device
 from lunarsfs.export import export_geotiff, export_glb_mesh
@@ -22,6 +23,7 @@ from lunarsfs.models.grid import MultiResHeightAlbedoGrid
 from lunarsfs.models.inr import FourierINR
 from lunarsfs.models.uncertainty import solve_ensemble_uq
 from lunarsfs.psr import solve_psr_benchmark
+from lunarsfs.shadowcam_psr import solve_real_shadowcam_psr
 from lunarsfs.solver import SolverConfig, solve_photometric_stereo
 from lunarsfs.viewer import export_interactive_viewer
 from lunarsfs.viz import (
@@ -30,6 +32,7 @@ from lunarsfs.viz import (
     save_hazard_dashboard,
     save_model_comparison,
     save_psr_dashboard,
+    save_real_shadowcam_dashboard,
     save_robust_ablation_dashboard,
     save_uq_calibration_plot,
 )
@@ -421,6 +424,74 @@ def _run_psr_demo(args: argparse.Namespace) -> None:
     print(f"Saved PSR viewer    -> {viewer_path}")
 
 
+def _run_shadowcam(args: argparse.Namespace) -> None:
+    """Path B: Real NASA ShadowCam Polar PSR 3D Reconstruction (Shackleton Crater Floor)."""
+    device = get_device(args.device)
+    print(f"LunarSFS Real NASA ShadowCam PSR Reconstruction | device={device}")
+
+    manifest_path = fetch_shackleton_shadowcam_stack(
+        cache_dir=args.data_dir,
+        center_lat=args.lat,
+        center_lon=args.lon,
+        size_px=args.size,
+        pixel_scale=args.pixel_scale,
+        max_views=args.max_views,
+        verbose=True,
+    )
+    data = load_shadowcam_psr_stack(manifest_path, device=device)
+    print(
+        f"Loaded {data.site_name}: {data.train_images.shape[0]} train ShadowCam views, "
+        f"{data.test_images.shape[0]} held-out opposite-azimuth test views ({data.pixel_scale:.1f} m/px)."
+    )
+
+    res = solve_real_shadowcam_psr(
+        data, steps=args.steps, ensemble_size=args.ensemble_size, seed=args.seed, verbose=True
+    )
+
+    out_dir = Path(args.output)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dem_tif = export_geotiff(res.height_mean, out_dir / "shackleton_psr_dem.tif", geo=data.geo, pixel_scale=data.pixel_scale)
+    unc_tif = export_geotiff(res.height_std, out_dir / "shackleton_psr_uncertainty.tif", geo=data.geo, pixel_scale=data.pixel_scale)
+    alb_tif = export_geotiff(res.albedo_mean, out_dir / "shackleton_psr_albedo.tif", geo=data.geo, pixel_scale=data.pixel_scale)
+    glb_path = export_glb_mesh(
+        res.height_mean, res.albedo_mean, out_dir / "shackleton_psr_3d.glb", pixel_scale=data.pixel_scale, vertical_exaggeration=1.5
+    )
+    haz = analyze_landing_hazards(
+        res.height_mean, pixel_scale=data.pixel_scale, uncertainty=res.height_std, lander_diameter_m=12.0, min_boulder_height_m=1.2
+    )
+    dash_path = save_real_shadowcam_dashboard(data, res, out_dir / "shadowcam_psr_dashboard.png")
+    haz_path = save_hazard_dashboard(
+        res.height_mean.cpu().numpy(), haz, data.pixel_scale, data.site_name, out_dir / "shackleton_psr_hazards.png"
+    )
+    viewer_path = export_interactive_viewer(
+        res.height_mean,
+        res.albedo_mean,
+        out_dir / "shackleton_psr_viewer.html",
+        pixel_scale=data.pixel_scale,
+        uncertainty=res.height_std,
+        hazard_score=haz.ucb_slope_deg,
+        title="LunarSFS — Shackleton Crater PSR Floor (Real NASA ShadowCam)",
+        subtitle="2.0 m/px 3D Topography Reconstructed Inside 100% Permanent Shadow via Crater-Wall Bounce Radiosity",
+    )
+    (out_dir / "report.json").write_text(
+        json.dumps({"site_name": data.site_name, "metrics": res.metrics, "hazard_summary": haz.summary}, indent=2)
+    )
+
+    m = res.metrics
+    print("\n=== Real NASA ShadowCam Shackleton PSR — 3-Way Held-Out Validation ===")
+    print(f"Permanent Shadow Fraction        : {m['psr_area_pct']:.1f}% (official NASA LPSR)")
+    print(f"Recovered Sub-LOLA Relief RMS    : {m['sub_lola_relief_rms_m']:.2f} m (max {m['sub_lola_relief_max_m']:.2f} m)")
+    print(f"Mean Inter-Orbit Shift Corrected : {m['mean_recovered_shift_px']:.2f} px")
+    print(f"Mean Elevation Uncertainty σ_z   : {m['mean_uncertainty_m']:.2f} m")
+    print("-" * 74)
+    print(f"{'Model (Held-Out Unseen ShadowCam Views)':<40} | {'PSNR':>8} | {'Corr r':>7} | {'HF Corr r':>9}")
+    print("-" * 74)
+    print(f"{'1. NASA LOLA 10 m/px Only':<40} | {m['lola_only_psnr_db']:>5.2f} dB | {m['lola_only_pearson_r']:>7.3f} | {m['lola_only_hf_r']:>9.3f}")
+    print(f"{'2. LOLA 10 m/px + Learned 2D Albedo Only':<40} | {m['albedo_only_psnr_db']:>5.2f} dB | {m['albedo_only_pearson_r']:>7.3f} | {m['albedo_only_hf_r']:>9.3f}")
+    print(f"{'3. LunarSFS 1-Bounce Radiosity 3D (Ours)':<40} | {m['radiosity_3d_psnr_db']:>5.2f} dB | {m['radiosity_3d_pearson_r']:>7.3f} | {m['radiosity_3d_hf_r']:>9.3f}")
+    print(f"\nOutputs saved to {out_dir}: {dash_path}, {haz_path}, {viewer_path}, {glb_path}, {dem_tif}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lunarsfs",
@@ -505,6 +576,23 @@ def build_parser() -> argparse.ArgumentParser:
     psr.add_argument("--device", type=str, default="auto")
     psr.add_argument("--output", type=str, default="outputs/psr")
     psr.set_defaults(func=_run_psr_demo)
+
+    sc = sub.add_parser(
+        "shadowcam",
+        help="Path B: Reconstruct Shackleton Crater's permanently shadowed floor from real NASA ShadowCam + LOLA data.",
+    )
+    sc.add_argument("--data-dir", type=str, default="data/shackleton_psr")
+    sc.add_argument("--lat", type=float, default=-89.67)
+    sc.add_argument("--lon", type=float, default=129.78)
+    sc.add_argument("--size", type=int, default=160)
+    sc.add_argument("--pixel-scale", type=float, default=2.0)
+    sc.add_argument("--max-views", type=int, default=8)
+    sc.add_argument("--steps", type=int, default=220)
+    sc.add_argument("--ensemble-size", type=int, default=3)
+    sc.add_argument("--seed", type=int, default=42)
+    sc.add_argument("--device", type=str, default="auto")
+    sc.add_argument("--output", type=str, default="outputs/shackleton_psr")
+    sc.set_defaults(func=_run_shadowcam)
 
     return parser
 

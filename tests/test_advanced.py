@@ -99,3 +99,41 @@ def test_nasa_site_catalog_and_tiled_solver() -> None:
     assert res.num_tiles == 4
     assert res.height_pred.shape == (64, 64)
     assert res.metrics["height_rmse_m"] < res.metrics["lola_baseline_rmse_m"] * 0.7
+
+
+def test_macro_wall_bounce_radiosity_and_polar_ephemeris() -> None:
+    """Verify polar ephemeris season sign and differentiable macro-wall bounce illumination."""
+    from lunarsfs.data.shadowcam import polar_sun_vector_sp
+    from lunarsfs.shadowcam_psr import compute_macro_wall_bounce_field, render_macro_bounce_images
+
+    # Feb 2023 is Southern lunar summer (negative subsolar lat -> grazing sun illuminates Shackleton rim)
+    svec, slon, slat, _ = polar_sun_vector_sp("2023-02-20T09:55:03Z", -89.67, 129.78)
+    assert slat < -0.5
+    assert abs(np.linalg.norm(svec) - 1.0) < 1e-5
+
+    # Synthetic 28 km polar crater macro DEM: sunlit rim wall emits bounce light onto shadowed floor
+    Hm = 48
+    scale_m = 500.0
+    coords = (torch.arange(Hm, dtype=torch.float32) - Hm / 2.0) * scale_m
+    gy, gx = torch.meshgrid(coords, coords, indexing="ij")
+    r = torch.sqrt(gx * gx + gy * gy)
+    macro_dem = torch.where(r < 10000.0, 4000.0 * (r / 10000.0) ** 3, torch.full_like(r, 4000.0))
+
+    sun_vecs = torch.tensor([[0.999, 0.0, 0.03], [-0.999, 0.0, 0.03]], dtype=torch.float32)
+    sun_vecs = sun_vecs / sun_vecs.norm(dim=-1, keepdim=True)
+    bf = compute_macro_wall_bounce_field(
+        macro_dem, scale_m, (-Hm * scale_m / 2, Hm * scale_m / 2), (0.0, 0.0), 0.0, sun_vecs, top_k=16
+    )
+    # Opposite solar azimuths must illuminate opposite crater walls (~180 deg apart!)
+    az0, el0 = bf.dominant_az_el[0]
+    az1, el1 = bf.dominant_az_el[1]
+    assert el0 > 5.0 and el1 > 5.0
+    ang_diff = abs(((az0 - az1 + 180.0) % 360.0) - 180.0)
+    assert ang_diff > 140.0
+
+    # Micro bounce renderer must propagate gradients to PSR floor height
+    h_floor = torch.zeros((24, 24), requires_grad=True)
+    a_floor = torch.full((24, 24), 0.12)
+    imgs = render_macro_bounce_images(h_floor, a_floor, bf, pixel_scale=2.0, shadow_steps=12)
+    imgs.mean().backward()
+    assert h_floor.grad is not None and torch.isfinite(h_floor.grad).all()

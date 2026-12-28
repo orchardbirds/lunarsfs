@@ -557,3 +557,109 @@ def save_hazard_dashboard(
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
     return out_path
+
+
+def save_real_shadowcam_dashboard(
+    data,
+    result,
+    out_path: str | Path,
+) -> Path:
+    """Save a 2x3 scientific dashboard for real NASA ShadowCam Shackleton PSR reconstruction."""
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    h_lola = data.height_lola.detach().cpu().numpy()
+    h_pred = result.height_mean.detach().cpu().numpy()
+    h_std = result.height_std.detach().cpu().numpy()
+    dz = h_pred - h_lola
+    macro_wall = result.bounce_test.macro_wall_radiance[0].detach().cpu().numpy()
+    macro_dem = data.macro_dem.detach().cpu().numpy()
+
+    gt_test = data.test_images[0].detach().cpu().numpy()
+    pr_lola = result.test_pred_lola[0].detach().cpu().numpy()
+    pr_3d = result.test_pred_3d[0].detach().cpu().numpy()
+
+    extent = [0, h_pred.shape[1] * data.pixel_scale, h_pred.shape[0] * data.pixel_scale, 0]
+    m_ext_km = data.macro_dem.shape[0] * data.macro_pixel_scale / 1000.0
+    macro_extent = [-0.5 * m_ext_km, 0.5 * m_ext_km, 0.5 * m_ext_km, -0.5 * m_ext_km]
+
+    m = result.metrics
+    test_meta = data.test_meta[0]
+    w_az, w_el = result.bounce_test.dominant_az_el[0]
+
+    fig, axes = plt.subplots(2, 3, figsize=(15, 9.4), constrained_layout=True)
+    fig.suptitle(
+        f"Real NASA ShadowCam PSR 3D Reconstruction — Shackleton Crater Floor ({data.pixel_scale:.1f} m/px, {m['psr_area_pct']:.0f}% Permanent Shadow)\n"
+        f"Held-Out Real ShadowCam Relighting: LOLA-Only {m['lola_only_psnr_db']:.1f} dB (HF r={m['lola_only_hf_r']:.2f})  →  "
+        f"LOLA+Albedo {m['albedo_only_psnr_db']:.1f} dB (HF r={m['albedo_only_hf_r']:.2f})  →  "
+        f"LunarSFS 3D Radiosity {m['radiosity_3d_psnr_db']:.1f} dB (HF r={m['radiosity_3d_hf_r']:.2f})",
+        fontsize=11.0,
+        fontweight="bold",
+    )
+
+    # Panel 0,0: Macro 28 km Shackleton Crater wall illumination for the held-out test view!
+    axes[0, 0].imshow(macro_dem, cmap="terrain", alpha=0.55, extent=macro_extent)
+    im0 = axes[0, 0].imshow(
+        macro_wall,
+        cmap="inferno",
+        alpha=0.80,
+        vmin=0.0,
+        vmax=max(0.01, float(np.percentile(macro_wall, 99.5))),
+        extent=macro_extent,
+    )
+    axes[0, 0].plot(0.0, 0.0, marker="+", color="cyan", markersize=11, markeredgewidth=2.0)
+    axes[0, 0].set_title(
+        f"28 km Shackleton Sunlit Rim Wall (LOLA)\nTarget Floor (+) Lit From Wall Az {w_az:.0f}°, El {w_el:.0f}°"
+    )
+    axes[0, 0].set_xlabel("South Polar X (km)")
+    axes[0, 0].set_ylabel("South Polar Y (km)")
+    fig.colorbar(im0, ax=axes[0, 0], fraction=0.046, pad=0.04)
+
+    # Panel 0,1: Reconstructed 2 m/px PSR floor elevation
+    h_vmin, h_vmax = float(np.percentile(h_pred, 2)), float(np.percentile(h_pred, 98))
+    im1 = axes[0, 1].imshow(h_pred, cmap="terrain", vmin=h_vmin, vmax=h_vmax, extent=extent)
+    axes[0, 1].set_title(f"Reconstructed 2 m/px PSR Elevation (m)\n(Anchored to NASA 10 m/px LOLA)")
+    axes[0, 1].set_xlabel("X (m)")
+    axes[0, 1].set_ylabel("Y (m)")
+    fig.colorbar(im1, ax=axes[0, 1], fraction=0.046, pad=0.04)
+
+    # Panel 0,2: Recovered sub-LOLA 3D micro-topography (h_pred - h_lola)
+    dz_lim = max(1.0, float(np.percentile(np.abs(dz[8:-8, 8:-8]), 99)))
+    im2 = axes[0, 2].imshow(dz, cmap="RdBu_r", vmin=-dz_lim, vmax=dz_lim, extent=extent)
+    axes[0, 2].set_title(
+        f"Recovered Sub-LOLA 3D Relief (Δz, m)\nRMS={m['sub_lola_relief_rms_m']:.2f} m | Mean σ_z={m['mean_uncertainty_m']:.2f} m"
+    )
+    axes[0, 2].set_xlabel("X (m)")
+    axes[0, 2].set_ylabel("Y (m)")
+    fig.colorbar(im2, ax=axes[0, 2], fraction=0.046, pad=0.04)
+
+    # Row 2: Held-out unseen real ShadowCam image vs LOLA-only vs LunarSFS 3D Radiosity!
+    vlo, vhi = float(np.percentile(gt_test[8:-8, 8:-8], 1)), float(np.percentile(gt_test[8:-8, 8:-8], 99))
+
+    im3 = axes[1, 0].imshow(gt_test, cmap="gray", vmin=vlo, vmax=vhi, extent=extent)
+    axes[1, 0].set_title(
+        f"Held-Out Real ShadowCam ({test_meta['obs_id']})\nSun Lon {test_meta['subsolar_lon_deg']:+.0f}° (100% Permanent Shadow)"
+    )
+    axes[1, 0].set_xlabel("X (m)")
+    axes[1, 0].set_ylabel("Y (m)")
+    fig.colorbar(im3, ax=axes[1, 0], fraction=0.046, pad=0.04)
+
+    im4 = axes[1, 1].imshow(pr_lola, cmap="gray", vmin=vlo, vmax=vhi, extent=extent)
+    axes[1, 1].set_title(
+        f"Predicted From LOLA 10 m/px Only\nPSNR {m['lola_only_psnr_db']:.1f} dB | HF Corr r={m['lola_only_hf_r']:.2f}"
+    )
+    axes[1, 1].set_xlabel("X (m)")
+    axes[1, 1].set_ylabel("Y (m)")
+    fig.colorbar(im4, ax=axes[1, 1], fraction=0.046, pad=0.04)
+
+    im5 = axes[1, 2].imshow(pr_3d, cmap="gray", vmin=vlo, vmax=vhi, extent=extent)
+    axes[1, 2].set_title(
+        f"Predicted From LunarSFS 3D Radiosity\nPSNR {m['radiosity_3d_psnr_db']:.1f} dB | HF Corr r={m['radiosity_3d_hf_r']:.2f}"
+    )
+    axes[1, 2].set_xlabel("X (m)")
+    axes[1, 2].set_ylabel("Y (m)")
+    fig.colorbar(im5, ax=axes[1, 2], fraction=0.046, pad=0.04)
+
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return out_path

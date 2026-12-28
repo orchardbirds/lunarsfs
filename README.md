@@ -2,20 +2,33 @@
 
 **Turning Moon shadows into 3D.**
 
-[![CI](https://img.shields.io/badge/tests-13%20passing-brightgreen)](#testing)
+[![CI](https://img.shields.io/badge/tests-14%20passing-brightgreen)](#testing)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![PyTorch](https://img.shields.io/badge/PyTorch-MPS%20%7C%20CUDA%20%7C%20CPU-ee4c2c)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**LunarSFS** is a pure-Python, Apple-Silicon-friendly (`MPS` / `CUDA` / `CPU`) toolkit for **differentiable lunar photometric stereo, sub-meter 3D reconstruction, Permanently Shadowed Region (PSR) radiosity, and uncertainty-aware landing hazard analysis**—streaming real NASA LRO spacecraft data without heavy USGS ISIS setup.
+**LunarSFS** is a pure-Python, Apple-Silicon-friendly (`MPS` / `CUDA` / `CPU`) toolkit for **differentiable lunar photometric stereo, sub-meter 3D reconstruction, real ShadowCam Permanently Shadowed Region (PSR) radiosity, and uncertainty-aware landing hazard analysis**—streaming real NASA LRO & KPLO spacecraft data without heavy USGS ISIS setup.
 
-> **Live Interactive WebGL2 Demo:** **[orchardbirds.github.io/lunarsfs](https://orchardbirds.github.io/lunarsfs/)** (or open [`docs/index.html`](docs/index.html) locally) — drag the Sun at 60 FPS across real **Apollo 17 (Taurus-Littrow & *Challenger* LM)**, **Apollo 11 (Tranquility Base & *Eagle* LM)**, and a **100% Shadowed Polar PSR Crater**.
+> **Live Interactive WebGL2 Demo:** **[orchardbirds.github.io/lunarsfs](https://orchardbirds.github.io/lunarsfs/)** (or open [`docs/index.html`](docs/index.html) locally) — drag the Sun at 60 FPS across **Shackleton Crater's 100% Permanently Shadowed Floor (Real NASA ShadowCam)**, **Apollo 17 (Taurus-Littrow & *Challenger* LM)**, **Apollo 11 (Tranquility Base & *Eagle* LM)**, and a synthetic polar PSR crater.
 
 ---
 
 ## Highlights & Real NASA Results
 
-### 1. Real NASA Apollo 17 & Apollo 11 Reconstructions (Zero USGS ISIS Required)
+### 1. Real NASA ShadowCam 3D Reconstruction Inside Shackleton Crater's Permanently Shadowed Floor
+Streams real multi-azimuth **KPLO ShadowCam** COGs (`2.0 m/px`) + **NASA PGDA 10 m/px South Pole LOLA DEM** + the **28 km × 28 km Shackleton Crater wall DEM** (+4.5 km rim relief) and official NASA `LPSR` mask (`100.0%` permanent shadow). Our two-scale macro-wall 1-bounce radiosity model ray-marches grazing polar sunlight across Shackleton's rim walls to recover genuine 2 m/px 3D craters and ridges in total permanent darkness, validated on two **180°-opposite unseen real ShadowCam views** (`M016037312S` & `M017430370S`):
+
+![Real NASA ShadowCam Shackleton PSR Reconstruction](docs/assets/shadowcam_psr_dashboard.png)
+
+| Held-Out Unseen Real ShadowCam Validation (`Shackleton Floor, 100% PSR`) | Relight PSNR | Overall Corr `r` | High-Freq Micro-Topography Corr `HF r` |
+| :--- | :---: | :---: | :---: |
+| 1. NASA LOLA 10 m/px Only | `22.67 dB` | `0.811` | `0.594` |
+| 2. NASA LOLA 10 m/px + Learned 2D Albedo Only | `22.64 dB` | `0.796` | `0.626` |
+| **3. LunarSFS 1-Bounce Macro-Wall Radiosity 3D (Ours)** | `22.59 dB` | **`0.824`** | **`0.715` (`+20.4%` vs LOLA)** |
+
+---
+
+### 2. Real NASA Apollo 17 & Apollo 11 Reconstructions (Zero USGS ISIS Required)
 Streams calibrated multi-illumination LRO LROC `NAC_PHO` imagery + `2 m/px` NASA Stereo DTMs directly from NASA's AWS Cloud PDS (`pds.mcp.nasa.gov`) via polite 2-request HTTP Range slices:
 
 ![Apollo 17 Real NASA Reconstruction](docs/assets/apollo17_dashboard.png)
@@ -59,6 +72,9 @@ pip install -e ".[dev,geospatial]"
 ### CLI Commands
 
 ```bash
+# Real NASA ShadowCam 3D reconstruction inside Shackleton Crater's 100% permanently shadowed floor
+lunarsfs shadowcam
+
 # List all built-in real NASA PDS lunar targets (Apollo 11, 16, 17, Reiner Gamma, King Crater, ...)
 lunarsfs sites
 

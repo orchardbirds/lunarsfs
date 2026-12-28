@@ -25,6 +25,17 @@ def main() -> None:
     assets_dir = docs_dir / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
 
+    # 0. Shackleton Crater Floor — Real NASA ShadowCam PSR (2.0 m/px, 100% Permanent Shadow!)
+    sc_dir = root / "outputs" / "shackleton_psr"
+    sc_h = _load_tif(sc_dir / "shackleton_psr_dem.tif")
+    sc_a = _load_tif(sc_dir / "shackleton_psr_albedo.tif")
+    sc_u = _load_tif(sc_dir / "shackleton_psr_uncertainty.tif")
+    sc_rep = json.loads((sc_dir / "report.json").read_text())
+    # Crop outer 18 px taper margin so the WebGL showcase shows pure spotless interior PSR relief!
+    c = 18
+    sc_h_c, sc_a_c, sc_u_c = sc_h[c:-c, c:-c], sc_a[c:-c, c:-c], sc_u[c:-c, c:-c]
+    sc_haz = analyze_landing_hazards(sc_h_c, pixel_scale=2.0, uncertainty=sc_u_c)
+
     # 1. Apollo 17 — Taurus-Littrow Valley (Real NASA LROC NAC, 1.4 m/px)
     a17_dir = root / "outputs" / "apollo17"
     a17_h = _load_tif(a17_dir / "apollo17_dem.tif")
@@ -48,6 +59,26 @@ def main() -> None:
     psr_haz = analyze_landing_hazards(psr_h, pixel_scale=0.5)
 
     sites = [
+        {
+            "key": "shackleton_psr",
+            "title": "Shackleton PSR · Real ShadowCam",
+            "badge": "Real NASA ShadowCam · 2.0 m/px",
+            "description": (
+                "Real NASA/KARI ShadowCam 2 m/px 3D reconstruction INSIDE Shackleton Crater's 100% permanently "
+                "shadowed floor (-89.67°S, 129.78°E) from secondary sunlight bouncing off the +4.5 km crater walls."
+            ),
+            "metrics_line": (
+                f"2.0 m/px · 100% Permanent Shadow · Unseen ShadowCam HF Corr r: "
+                f"{sc_rep['metrics']['lola_only_hf_r']:.2f} (LOLA) → {sc_rep['metrics']['radiosity_3d_hf_r']:.2f} (3D Radiosity)"
+            ),
+            "height": sc_h_c,
+            "albedo": sc_a_c,
+            "uncertainty": sc_u_c,
+            "hazard_score": sc_haz.ucb_slope_deg,
+            "pixel_scale": 2.0,
+            "default_az": 136.0,
+            "default_el": 20.0,
+        },
         {
             "key": "apollo17",
             "title": "Apollo 17 · Taurus-Littrow",
@@ -117,6 +148,7 @@ def main() -> None:
 
     # Copy curated PNG dashboards into docs/assets/ for README showcase
     copies = [
+        (root / "outputs" / "shackleton_psr" / "shadowcam_psr_dashboard.png", assets_dir / "shadowcam_psr_dashboard.png"),
         (root / "outputs" / "apollo17" / "apollo17_dashboard.png", assets_dir / "apollo17_dashboard.png"),
         (root / "outputs" / "apollo11" / "apollo11_dashboard.png", assets_dir / "apollo11_dashboard.png"),
         (root / "outputs" / "milestone2" / "robust_ablation.png", assets_dir / "robust_ablation.png"),

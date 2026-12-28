@@ -74,10 +74,10 @@ def subsolar_selenographic(dt: datetime) -> tuple[float, float]:
     # Optical libration in longitude ≈ -(moon_ecl_lon - L_prime) -> sub-solar lon relative to mean meridian
     # Standard Meeus Ch. 53 selenographic colongitude c0:
     # c0 = 90 - subsolar_lon, where subsolar_lon = (sun_lon_h - L_prime - 180) wrapped to [-180, 180]
-    # Small physical libration + inclination correction:
+    # Cassini's 3rd law: ascending node of lunar equator is anti-phase with orbital node Omega,
+    # so sub-solar selenographic latitude b0 = +I * sin(sun_lon_h - Omega)
     I_deg = 1.54242  # Inclination of lunar equator to ecliptic (deg)
-    # Sub-solar selenographic latitude b0 ≈ -I * sin(sun_lon_h - Omega)
-    sub_lat = -I_deg * math.sin((sun_lon_h - Omega) * deg2rad)
+    sub_lat = I_deg * math.sin((sun_lon_h - Omega) * deg2rad)
 
     # Sub-solar selenographic longitude l0 (East-positive, 0 = sub-Earth prime meridian)
     # At Full Moon (sun_lon_h == L_prime + 180), sub_lon == 0 deg!
