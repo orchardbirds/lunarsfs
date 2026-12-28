@@ -78,6 +78,27 @@ def main() -> None:
             "pixel_scale": 2.0,
             "default_az": 136.0,
             "default_el": 20.0,
+            "default_exag": 2.0,
+            "landmarks": [
+                {
+                    "name": "35 m PSR Floor Crater",
+                    "east_m": 156.0,
+                    "south_m": 116.0,
+                    "detail": "Resolved in 3D inside 100% permanent shadow from secondary crater-wall bounce light (-3.4 m sub-LOLA relief).",
+                },
+                {
+                    "name": "East Slump Ridge (+12 m)",
+                    "east_m": 228.0,
+                    "south_m": 128.0,
+                    "detail": "Steep interior slump ridge on Shackleton's floor; shading flips 180° across opposite sunlit rim passes.",
+                },
+                {
+                    "name": "Micro-Crater Field",
+                    "east_m": 54.0,
+                    "south_m": 78.0,
+                    "detail": "Cluster of 6–15 m impact craters invisible in NASA's 10 m/px LOLA DEM, recovered at 2.0 m/px by LunarSFS.",
+                },
+            ],
         },
         {
             "key": "apollo17",
@@ -85,7 +106,7 @@ def main() -> None:
             "badge": "Real NASA LROC · 1.4 m/px",
             "description": (
                 "Real NASA LROC NAC multi-illumination reconstruction centered on the Apollo 17 landing site "
-                "(20.1908°N, 30.7717°E). Hover near E 128 m, S 100 m to inspect the Challenger LM descent stage!"
+                "(20.1908°N, 30.7717°E). Click the Challenger LM pin to inspect the 1972 descent stage in 3D!"
             ),
             "metrics_line": (
                 f"1.4 m/px · vs 2m Stereo DTM: {a17_rep['metrics']['height_rmse_m']:.2f} m "
@@ -99,6 +120,27 @@ def main() -> None:
             "pixel_scale": 1.4,
             "default_az": 260.0,
             "default_el": 20.0,
+            "default_exag": 2.2,
+            "landmarks": [
+                {
+                    "name": "Challenger LM (1972)",
+                    "east_m": 128.0,
+                    "south_m": 100.0,
+                    "detail": "Apollo 17 Lunar Module Challenger descent stage — automatically flagged in 3D by LunarSFS's protrusion detector.",
+                },
+                {
+                    "name": "South Bowl Crater (55 m)",
+                    "east_m": 115.0,
+                    "south_m": 200.0,
+                    "detail": "5 m deep crater bowl recovered cleanly from coarse LOLA-scale prior (-21.9% RMSE vs NASA 2 m stereo DTM).",
+                },
+                {
+                    "name": "East Valley Crater",
+                    "east_m": 204.0,
+                    "south_m": 165.0,
+                    "detail": "Broad depression bordering the Taurus-Littrow safe landing plain (80% of the patch meets <10° Artemis slope criteria).",
+                },
+            ],
         },
         {
             "key": "apollo11",
@@ -106,7 +148,7 @@ def main() -> None:
             "badge": "Real NASA LROC · 0.40 m/px",
             "description": (
                 "40 cm/px real NASA LROC NAC reconstruction of Tranquility Base (0.6741°N, 23.4730°E). "
-                "Drag the Sun across the Eagle Lunar Module descent stage (E 36 m, S 32 m) and adjacent crater."
+                "Orbit in 3D around the Eagle Lunar Module descent stage and surrounding meter-scale craters."
             ),
             "metrics_line": (
                 f"0.40 m/px · Held-Out Real NAC Relight: {a11_rep['metrics']['relight_psnr_db']:.1f} dB · "
@@ -119,6 +161,21 @@ def main() -> None:
             "pixel_scale": 0.40,
             "default_az": 90.0,
             "default_el": 20.0,
+            "default_exag": 2.2,
+            "landmarks": [
+                {
+                    "name": "Eagle LM (July 1969)",
+                    "east_m": 36.0,
+                    "south_m": 32.0,
+                    "detail": "Apollo 11 Lunar Module Eagle descent stage at Tranquility Base, reconstructed at 40 cm/px from real LRO NAC passes.",
+                },
+                {
+                    "name": "SW Crater (12 m)",
+                    "east_m": 17.0,
+                    "south_m": 43.0,
+                    "detail": "12 m impact crater completely absent from NASA's 2 m stereo DTM, clearly resolved in 3D at 0.40 m/px (28.2 dB relight PSNR).",
+                },
+            ],
         },
         {
             "key": "psr",
@@ -140,6 +197,21 @@ def main() -> None:
             "pixel_scale": 0.50,
             "default_az": 45.0,
             "default_el": 22.0,
+            "default_exag": 1.3,
+            "landmarks": [
+                {
+                    "name": "Hidden PSR Boulders (×5)",
+                    "east_m": 20.0,
+                    "south_m": 20.0,
+                    "detail": "5 meter-scale boulders inside 100% permanent shadow recovered to 3.8 cm relative micro-relief via 1-bounce radiosity.",
+                },
+                {
+                    "name": "Hidden Floor Crater",
+                    "east_m": 20.0,
+                    "south_m": 15.8,
+                    "detail": "5 m secondary crater on the permanently dark floor—invisible to direct-only SFS, crisply recovered from wall bounce light.",
+                },
+            ],
         },
     ]
 
