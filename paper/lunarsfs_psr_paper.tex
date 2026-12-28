@@ -22,7 +22,7 @@ Meter-scale 3D topography of the lunar South Pole---especially inside Permanentl
 High-resolution lunar digital elevation models (DEMs) are indispensable for safe landing-pad certification ($<10^\circ$ slope, $<0.5$\,m boulder clearance) and rover traverse planning across the lunar South Pole. Laser altimetry from the Lunar Orbiter Laser Altimeter (LOLA) provides authoritative geodetic control at 10--20\,m/px near the South Pole, yet meter-scale craters, slump ridges, and landing hazards fall below LOLA's Nyquist limit. Multi-illumination photometric stereo (shape-from-shading, SFS) recovers pixel-scale slopes from shading variations across orbital passes, but real lunar orbital data present three coupled challenges:
 \begin{enumerate}
   \item \textbf{Total absence of direct sunlight in PSRs:} Inside polar craters such as Shackleton, Faustini, and Shoemaker, the solar elevation remains below the surrounding rim year-round. ShadowCam captures 2\,m/px imagery illuminated solely by secondary bounce light from sunlit opposite crater walls.
-  \item \textbf{Uncontrolled pointing & radiometric drift:} Individual ShadowCam and LROC NAC map-projected strips exhibit 1--28\,px translational offsets and per-orbit gain/bias drift that destroy naive pixel-wise SFS.
+  \item \textbf{Uncontrolled pointing \& radiometric drift:} Individual ShadowCam and LROC NAC map-projected strips exhibit 1--28\,px translational offsets and per-orbit gain/bias drift that destroy naive pixel-wise SFS.
   \item \textbf{Albedo--topography ambiguity:} High-contrast surface albedo features (e.g., Reiner Gamma's bright magnetic anomaly swirl) cause constant-albedo SFS to hallucinate meters-tall spurious slopes.
 \end{enumerate}
 
@@ -64,7 +64,7 @@ We evaluate four models across three 100\%-permanently-shadowed South Pole crate
 \centering
 \caption{Held-out unseen real ShadowCam micro-topography validation (\text{HF}\,$r$) across three 100\% PSR craters.}
 \label{tab:psr}
-\scriptsize
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{lccccc}
 \toprule
 \textbf{Crater (100\% PSR)} & \textbf{LOLA} & \textbf{Alb-Only} & \textbf{Iso 1-B} & \textbf{Aniso+Res} & \textbf{Gain} \\
@@ -75,7 +75,7 @@ Shoemaker (6 views)  & 0.476 & 0.717 & \textbf{0.760} & 0.753 & +59.8\% \\
 \midrule
 \textbf{3-Crater Mean} & 0.568 & 0.741 & \textbf{0.779} & 0.761 & \textbf{+37.0\%} \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}
 
 \begin{figure}[t]
