@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use LunarSFS in your research or mission analysis, please cite it as below."
+title: "LunarSFS: Differentiable Lunar Photometric Stereo, ShadowCam PSR Radiosity, Sub-Meter Cold-Trap Thermophysics & Self-Supervised Neural Priors"
+type: software
+version: "0.3.0"
+date-released: "2026-12-28"
+license: MIT
+repository-code: "https://github.com/orchardbirds/lunarsfs"
+url: "https://orchardbirds.github.io/lunarsfs/"
+authors:
+  - family-names: Timbrell
+    given-names: Daniel
+    alias: orchardbirds
+keywords:
+  - lunar
+  - planetary-science
+  - shape-from-shading
+  - photometric-stereo
+  - shadowcam
+  - permanently-shadowed-regions
+  - radiosity
+  - pytorch
+  - differentiable-rendering
+  - artemis
+  - water-ice
+  - cold-traps
+abstract: >-
+  LunarSFS is a pure-Python PyTorch framework for differentiable lunar photometric stereo,
+  two-scale 1+2-bounce crater-wall radiosity inside Permanently Shadowed Regions (PSRs),
+  Epistemic Physics-Perturbed uncertainty quantification, differentiable Hapke BRDF and
+  off-nadir 3D relief parallax, sub-meter water-ice cold-trap and Direct-to-Earth (DTE)
+  comms mapping, and self-supervised physics-informed neural priors—streaming real NASA
+  LROC NAC, KPLO ShadowCam, and LOLA data directly without USGS ISIS.

@@ -1,64 +1,96 @@
 \documentclass[11pt,twocolumn]{article}
 
-\usepackage[margin=0.78in]{geometry}
+\usepackage[margin=0.75in]{geometry}
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{hyperref}
 \usepackage{microtype}
 
-\title{\textbf{Turning Moon Shadows into 3D: Differentiable Two-Scale Crater-Wall Radiosity and Self-Calibrating Photometric Stereo for Real NASA ShadowCam and LROC Imagery}}
-\author{LunarSFS Contributors \\ \texttt{https://github.com/orchardbirds/lunarsfs}}
+\title{\textbf{Turning Moon Shadows into 3D: Differentiable Two-Scale Crater-Wall Radiosity, Sub-Meter Cold-Trap Thermophysics, and Self-Supervised Neural Photometric Stereo for Real NASA ShadowCam and LROC Imagery}}
+\author{Daniel Timbrell \\ LunarSFS Project --- \texttt{https://github.com/orchardbirds/lunarsfs}}
 \date{December 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Meter-scale 3D topography of the lunar South Pole---especially inside Permanently Shadowed Regions (PSRs) targeted by Artemis III for volatile water-ice sampling---is severely under-resolved by global laser altimetry (NASA LOLA at 10--20\,m/px). While NASA/KARI's KPLO ShadowCam images PSR floors at $\sim$2\,m/px using secondary sunlight scattered from sunlit upper crater walls, classical direct-sunlight shape-from-shading (SFS) is physically blind inside PSRs, and uncontrolled ShadowCam strips exhibit inter-orbit pointing offsets of 10--28\,px. We present \textbf{LunarSFS}, an open-source, differentiable PyTorch framework (Apple Silicon MPS / CUDA / CPU) that combines (i)~two-scale 28\,km macro-wall 1-bounce radiosity, (ii)~LOLA-anchored FFT pre-alignment with differentiable sub-pixel spatial-radiometric self-calibration, (iii)~coarse-to-fine multi-resolution height/albedo disentanglement, and (iv)~Dirichlet Bayesian Bootstrap uncertainty quantification ($\sigma_z$). Across three 100\%-permanently-shadowed South Pole craters---\textbf{Shackleton}, \textbf{Faustini}, and \textbf{Shoemaker}---our 3D radiosity solver increases held-out unseen real ShadowCam high-frequency micro-topography correlation (\text{HF}\,$r$) from \textbf{0.568} (NASA LOLA 10\,m/px) to \textbf{0.779} (\textbf{+37.0\%} mean gain). Comparing isotropic Lambertian wall bounce against anisotropic McEwen Lunar-Lambert wall/floor scattering with learned directional bounce residuals reveals that the lower-variance Lambertian macro-wall integrator generalizes more reliably under limited orbital azimuth sampling ($N_{\mathrm{train}} \in \{3,4\}$). On sunlit NASA LROC NAC imagery, joint height--albedo optimization eliminates magnetic-swirl shape hallucinations at \textbf{Reiner Gamma} (\textbf{2.665\,m $\to$ 0.300\,m} RMSE, \textbf{$-$88.7\%}) and resolves the Apollo 11 and 17 Lunar Module descent stages in 3D without USGS ISIS.
+Meter-scale 3D topography of the lunar South Pole---especially inside Permanently Shadowed Regions (PSRs) targeted by Artemis III for volatile water-ice sampling---is severely under-resolved by global laser altimetry (NASA LOLA at 10--20\,m/px). While NASA/KARI's KPLO ShadowCam images PSR floors at $\sim$2\,m/px using secondary sunlight scattered from sunlit upper crater walls, classical direct-sunlight shape-from-shading (SFS) is physically blind inside PSRs, and uncontrolled ShadowCam strips exhibit inter-orbit pointing offsets of 10--28\,px. We present \textbf{LunarSFS} (\texttt{pip install lunarsfs}), an open-source differentiable PyTorch framework (Apple Silicon MPS / CUDA / CPU) uniting: (i)~full-diameter (32--68\,km) 1+2-bounce macro-wall radiosity with LOLA-anchored sub-pixel self-calibration; (ii)~Epistemic Physics-Perturbed uncertainty quantification ($\sigma_z$); (iii)~differentiable Hapke (1981/2012) BRDF and off-nadir 3D relief parallax; (iv)~coupled shortwave + warm-wall thermal IR radiative equilibrium for sub-meter water-ice cold-trap ($T_{\max}<110$\,K) and Direct-to-Earth (DTE) radio line-of-sight mapping; and (v)~a 1.03M-parameter 100\% self-supervised physics-informed neural prior (\texttt{SolarConditionedUNet}) enabling zero-shot single-image ($K=1$) and 5$\times$-accelerated hybrid reconstruction. Across three 100\%-PSR South Pole craters (\textbf{Shackleton}, \textbf{Faustini}, \textbf{Shoemaker}), LunarSFS increases held-out unseen ShadowCam high-frequency correlation (\text{HF}\,$r$) from \textbf{0.568} (LOLA) to \textbf{0.779} (\textbf{+37.0\%}; \textbf{0.792} in Shackleton with 1+2-bounce), scales seamlessly to a \textbf{1\,km $\times$ 1\,km} 9-tile Shackleton PSR mosaic (\text{HF}\,$r$: \textbf{0.380 $\to$ 0.730, +92.2\%}), and predicts Shackleton floor temperatures ($T_{\max}=70.9$\,K, 53.3--87.7\,K) squarely within published NASA LRO Diviner bounds while uncovering 8.9\% fresh micro-crater cold pockets $>2$\,K colder than LOLA predicts. Validated against \textbf{607 raw NASA LOLA RDR laser footprints}, Epistemic UQ improves $2\sigma$ coverage \textbf{3.3$\times$--6.3$\times$}. On sunlit LROC NAC imagery, joint height--albedo disentanglement cuts Reiner Gamma swirl error by \textbf{88.7\%} (2.665\,m $\to$ 0.300\,m), Hapke BRDF lifts Apollo 17 relighting by \textbf{+2.53\,dB}, off-nadir 3D parallax cuts steep-crater error by \textbf{$-$37.4\%}, and our zero-shot neural prior reconstructs unseen real NASA Apollo 11 (\emph{Eagle} LM) in \textbf{90--179\,ms}.
 \end{abstract}
 
 \section{Introduction}
-High-resolution lunar digital elevation models (DEMs) are indispensable for safe landing-pad certification ($<10^\circ$ slope, $<0.5$\,m boulder clearance) and rover traverse planning across the lunar South Pole. Laser altimetry from the Lunar Orbiter Laser Altimeter (LOLA) provides authoritative geodetic control at 10--20\,m/px near the South Pole, yet meter-scale craters, slump ridges, and landing hazards fall below LOLA's Nyquist limit. Multi-illumination photometric stereo (shape-from-shading, SFS) recovers pixel-scale slopes from shading variations across orbital passes, but real lunar orbital data present three coupled challenges:
+High-resolution lunar digital elevation models (DEMs) are indispensable for safe landing-pad certification ($<10^\circ$ slope, $<0.5$\,m boulder clearance), volatile ice prospecting, and rover traverse planning across the lunar South Pole~\cite{robinson2010lroc,smith2010lola}. Laser altimetry from the Lunar Orbiter Laser Altimeter (LOLA) provides authoritative geodetic control at 10--20\,m/px near the South Pole, yet meter-scale craters, slump ridges, micro-cold-traps, and landing hazards fall below LOLA's Nyquist limit. Multi-illumination photometric stereo (shape-from-shading, SFS)~\cite{alexandrov2018asp} recovers pixel-scale slopes from shading variations across orbital passes, but real lunar orbital imagery presents five coupled physical and computational challenges:
 \begin{enumerate}
-  \item \textbf{Total absence of direct sunlight in PSRs:} Inside polar craters such as Shackleton, Faustini, and Shoemaker, the solar elevation remains below the surrounding rim year-round. ShadowCam captures 2\,m/px imagery illuminated solely by secondary bounce light from sunlit opposite crater walls.
-  \item \textbf{Uncontrolled pointing \& radiometric drift:} Individual ShadowCam and LROC NAC map-projected strips exhibit 1--28\,px translational offsets and per-orbit gain/bias drift that destroy naive pixel-wise SFS.
-  \item \textbf{Albedo--topography ambiguity:} High-contrast surface albedo features (e.g., Reiner Gamma's bright magnetic anomaly swirl) cause constant-albedo SFS to hallucinate meters-tall spurious slopes.
+  \item \textbf{Total absence of direct sunlight in PSRs:} Inside polar craters such as Shackleton, Faustini, and Shoemaker, the solar elevation remains below the surrounding rim year-round. ShadowCam~\cite{robinson2023shadowcam} captures 2\,m/px imagery illuminated solely by secondary bounce light from sunlit opposite crater walls.
+  \item \textbf{Uncontrolled pointing, off-nadir parallax \& radiometric drift:} Individual ShadowCam and LROC NAC map-projected strips exhibit 1--28\,px translational offsets, elevation-dependent off-nadir relief parallax, and per-orbit gain/bias drift that destroy naive pixel-wise SFS.
+  \item \textbf{Albedo--topography ambiguity \& regolith photometry:} Bright lunar magnetic swirls (e.g., Reiner Gamma) cause constant-albedo SFS to hallucinate meters-tall spurious slopes, while opposition surge and macroscopic surface roughness require physically faithful Hapke scattering~\cite{hapke2012theory}.
+  \item \textbf{Sub-meter thermal \& communications observability:} Safe Artemis III operations require coupling sub-meter terrain directly with radiative equilibrium surface temperatures ($T_{\max}<110$\,K $\mathrm{H_2O}$ cold traps~\cite{paige2010diviner}) and Direct-to-Earth (DTE) radio line-of-sight across lunar optical libration.
+  \item \textbf{Optimization speed at kilometer scale:} Optimizing every orbital tile from scratch takes tens of seconds per patch and fails completely when only a single orbital view ($K=1$) is available.
 \end{enumerate}
 
-We address all three in a unified, pure-Python differentiable renderer (\texttt{lunarsfs}) streaming directly from NASA's AWS Cloud PDS and NASA PGDA, running natively on consumer hardware (including Apple Silicon M-series GPUs).
+We address all five challenges in a unified, pure-Python differentiable PyTorch framework (\texttt{lunarsfs}) streaming directly from NASA's AWS Cloud PDS and NASA PGDA without heavy USGS ISIS installations, running natively on consumer hardware including Apple Silicon M-series laptops.
 
 \section{Differentiable Lunar Physics \& Methodology}
 
-\subsection{Sunlit Surface Reflectance \& Soft Cast Shadows}
-Given a learnable multi-resolution heightfield $z(x,y)$ anchored to a coarse LOLA prior $z_{\mathrm{LOLA}}$ and a joint albedo pyramid $\rho(x,y)$, surface normals $\mathbf{n} = (-\partial_x z, -\partial_y z, 1)^\top / \|\cdot\|$ are shaded via the McEwen Lunar-Lambert BRDF:
+\subsection{Sunlit Surface Reflectance (Lunar-Lambert \& Hapke BRDF) and Cast Shadows}
+Given a learnable coarse-to-fine multi-resolution heightfield $z(x,y)$ anchored to a coarse LOLA prior $z_{\mathrm{LOLA}}$ and a joint albedo pyramid $\rho(x,y)$, surface normals $\mathbf{n} = (-\partial_x z, -\partial_y z, 1)^\top / \|\cdot\|$ are shaded via either the empirical McEwen Lunar-Lambert BRDF~\cite{mcewen1991photometric}:
 \begin{equation}
-  R(\mathbf{n}, \rho, \mathbf{s}, \mathbf{v}) = \rho \left[ (1 - L(g))\mu_0 + L(g)\frac{2\mu_0}{\mu_0 + \mu} \right],
+  R_{\mathrm{LL}}(\mathbf{n}, \rho, \mathbf{s}, \mathbf{v}) = \rho \left[ (1 - L(g))\mu_0 + L(g)\frac{2\mu_0}{\mu_0 + \mu} \right],
 \end{equation}
-where $\mu_0 = \max(\mathbf{n}\cdot\mathbf{s}, 0)$, $\mu = \max(\mathbf{n}\cdot\mathbf{v}, \epsilon)$, $g = \arccos(\mathbf{s}\cdot\mathbf{v})$ is the phase angle in degrees, and $L(g) = \mathrm{clip}(1 - 0.019g + 2.42\times 10^{-4}g^2 - 1.46\times 10^{-6}g^3, 0, 1)$. Differentiable horizon-angle ray-marching computes soft cast-shadow visibility $V \in (0,1)$ along $\mathbf{s}$:
+where $\mu_0 = \max(\mathbf{n}\cdot\mathbf{s}, 0)$, $\mu = \max(\mathbf{n}\cdot\mathbf{v}, \epsilon)$, $g = \arccos(\mathbf{s}\cdot\mathbf{v})$ is the phase angle in degrees, and $L(g) = \mathrm{clip}(1 - 0.019g + 2.42\times 10^{-4}g^2 - 1.46\times 10^{-6}g^3, 0, 1)$; or our fully differentiable \textbf{Hapke (1981/2012) BRDF}~\cite{hapke1981bidirectional,hapke2012theory}:
 \begin{equation}
-  V(\mathbf{p}, \mathbf{s}) = \sigma\!\left(\beta \left(\tan\theta_s - \max_{k=1..K}\frac{z(\mathbf{p} + k\Delta\hat{\mathbf{s}}_{xy}) - z(\mathbf{p})}{k\Delta}\right)\right).
+\begin{split}
+  R_{\mathrm{H}} = \frac{w}{4\pi}\frac{\mu_{0e}}{\mu_{0e}+\mu_e}\Big[\big(1+B(g)\big)p(g) \\
+  +\, H(\mu_{0e},w)H(\mu_e,w) - 1\Big] S(i,e,\psi;\bar{\theta}),
+\end{split}
+\end{equation}
+combining single-scattering albedo $w(x,y)$, a two-term Henyey--Greenstein phase function $p(g)$, shadow-hiding opposition surge $B(g) = B_0 / (1 + \tan(g/2)/h)$, Chandrasekhar multiple-scattering $H$-functions $H(x,w)\approx (1+2x)/(1+2x\sqrt{1-w})$, and macroscopic roughness correction $S(\cdot;\bar{\theta})$. Differentiable horizon-angle ray-marching computes soft cast-shadow visibility $V \in (0,1)$ along $\mathbf{s}$:
+\begin{equation}
+\begin{split}
+  V(\mathbf{p}, \mathbf{s}) = \sigma\!\Bigg(\beta \bigg(\tan\theta_s \\
+  -\, \max_{k=1..K}\frac{z(\mathbf{p} + k\Delta\hat{\mathbf{s}}_{xy}) - z(\mathbf{p})}{k\Delta}\bigg)\Bigg).
+\end{split}
 \end{equation}
 
-\subsection{Two-Scale Macro-Wall Radiosity for Polar PSRs}
-Inside 100\% PSRs, $V_{\mathrm{direct}} \equiv 0$. We decompose illumination into two coupled spatial scales:
+\subsection{Off-Nadir 3D Relief Parallax}
+Under off-nadir spacecraft slews (emission angle $e$ along horizontal view vector $\hat{\mathbf{v}}_{xy}$), surface features at elevation $\Delta z(\mathbf{p}) = z(\mathbf{p}) - z_0$ shift horizontally in the map-projected image plane by
+\begin{equation}
+  \Delta \mathbf{p}_{\mathrm{parallax}}(\mathbf{p}) = -\frac{\Delta z(\mathbf{p})}{v_z}\,\mathbf{v}_{xy}.
+\end{equation}
+Our differentiable projector (\texttt{project\_off\_nadir\_parallax}) composes this height-dependent parallax field with per-orbit rigid alignment $(\Delta x_i, \Delta y_i, \theta_i)$ inside \texttt{F.grid\_sample}, propagating geometric parallax gradients directly back into $z(x,y)$.
+
+\subsection{Full-Diameter Two-Scale 1+2-Bounce Macro-Wall Radiosity for Polar PSRs}
+Inside 100\% PSRs, $V_{\mathrm{direct}} \equiv 0$. We decompose secondary illumination across two physical scales:
 \begin{itemize}
-  \item \textbf{Macro scale ($28 \times 28$\,km, 200\,m/px NASA PGDA LOLA):} For every ShadowCam observation's UTC timestamp, we compute the South Polar Stereographic solar vector $\mathbf{s}_i$ via Cassini's 3rd Law selenographic ephemeris and ray-march grazing sunlight across the surrounding 2--4.5\,km crater walls to obtain sunlit wall radiance $E_{\mathrm{wall}, i}(\mathbf{q}_j)$.
-  \item \textbf{Wall-to-floor 1+2-bounce radiosity transfer:} To model both direct rim bounce and higher-order crater-bowl inter-reflections across full-diameter macro bowls (32--68\,km so even 42--51\,km craters like Faustini and Shoemaker never clip their upper sunlit rims), we first compute direct sunlit wall radiance $E^{(1)}_{\mathrm{wall}}$ and then perform a physical wall-to-wall radiative transfer pass from the top 160 sunlit rim emitters onto all macro crater-wall facets to obtain secondary wall radiance $E^{(2)}_{\mathrm{wall}}$. Total wall emission $E_{\mathrm{total}} = E^{(1)}_{\mathrm{wall}} + E^{(2)}_{\mathrm{wall}}$ then radiates down onto the floor center $\mathbf{p}_0$ along $\mathbf{l}_j = (\mathbf{q}_j - \mathbf{p}_0)/\|\mathbf{q}_j - \mathbf{p}_0\|$:
+  \item \textbf{Full-diameter macro bowl (32--68\,km, 200--400\,m/px NASA PGDA LOLA):} For each ShadowCam observation's UTC timestamp, we compute the South Polar Stereographic solar vector $\mathbf{s}_i$ via Cassini's 3rd Law selenographic ephemeris and ray-march grazing sunlight across the entire unclipped crater rim (+3.9 to +6.1\,km relief) to obtain direct sunlit wall radiance $E^{(1)}_{\mathrm{wall}, i}(\mathbf{q}_j)$.
+  \item \textbf{1+2-Bounce wall-to-floor radiosity transfer:} A physical wall-to-wall radiative inter-reflection pass from the top 160 sunlit rim emitters onto all macro crater facets yields secondary wall emission $E^{(2)}_{\mathrm{wall}}$. Total wall radiance $E_{\mathrm{total}} = E^{(1)}_{\mathrm{wall}} + E^{(2)}_{\mathrm{wall}}$ transfers down onto each floor tile center $\mathbf{p}_0$ along $\mathbf{l}_j = (\mathbf{q}_j - \mathbf{p}_0)/\|\mathbf{q}_j - \mathbf{p}_0\|$:
   \begin{equation}
     F_{i,j} = E_{\mathrm{total}, i}(\mathbf{q}_j)\,\frac{\max(\mathbf{n}_j \cdot (-\mathbf{l}_j), 0)\,\Delta A_j}{\pi \|\mathbf{q}_j - \mathbf{p}_0\|^2}.
   \end{equation}
-  We retain the top $K=48$ glowing wall emitters $\{(\mathbf{l}_{i,k}, w_{i,k})\}$ per pass (normalized $\sum_k w_{i,k} = 1$). We benchmark isotropic Lambertian 1-bounce, full-diameter 1+2-bounce, and anisotropic McEwen Lunar-Lambert wall/floor scattering with learned directional bounce residuals.
-  \item \textbf{Micro scale ($320 \times 320$\,m, 2.0\,m/px ShadowCam COGs):} Differentiable secondary shading integrates all $K$ glowing wall emitters with soft self-shadowing from the flux-weighted dominant wall direction $\bar{\mathbf{l}}_i$.
+  Retaining the top $K=48$ glowing wall emitters $\{(\mathbf{l}_{i,k}, w_{i,k})\}$ per pass (recomputed at every tile's exact $(X, Y)$ coordinate for kilometer-scale mosaics), the micro-scale 2.0\,m/px solver integrates all $K$ directional bounce rays with soft local self-shadowing along the flux-weighted dominant wall direction $\bar{\mathbf{l}}_i$.
 \end{itemize}
 
 \subsection{LOLA-Anchored Self-Calibration \& Epistemic Physics-Perturbed UQ}
-Because raw ShadowCam strips exhibit 10--16\,px RMS pointing offsets, we first register every training orbit onto the canonical LOLA radiosity frame via high-pass Hann-windowed FFT cross-correlation, then jointly optimize residual sub-pixel warps $(\Delta x_i, \Delta y_i)$ and affine radiometric calibration $(s_i, b_i)$ alongside the coarse-to-fine height/albedo pyramid. Standard Dirichlet data-only ensembles underestimate real-world epistemic error because all members share identical forward-physics assumptions. To obtain flight-relevant uncertainty $\sigma_z(x,y)$, our \textbf{Epistemic Physics-Perturbed Ensemble} jointly perturbs each member's training-view Dirichlet weights, spatially varying macro wall albedo ($\pm 25\%$ smooth rim field), multi-bounce bowl ambient fraction ($\alpha \sim \mathcal{U}[0.35, 0.72]$), LOLA anchor weight/scale, and low-frequency LOLA vertical interpolation error ($\pm 0.28$\,m RMS).
+Raw ShadowCam strips exhibit 10--16\,px RMS pointing offsets. We register every training orbit onto the canonical LOLA radiosity frame via high-pass Hann-windowed FFT cross-correlation, then jointly optimize sub-pixel warps $(\Delta x_i, \Delta y_i)$ and affine radiometric calibration $(s_i, b_i)$ alongside the coarse-to-fine height/albedo pyramid. Standard Dirichlet data-only ensembles underestimate real-world error because all members share identical forward-physics assumptions. Our \textbf{Epistemic Physics-Perturbed Ensemble} jointly perturbs each member's training-view Dirichlet weights, spatially varying macro wall albedo ($\pm 25\%$), multi-bounce bowl ambient fraction ($\alpha \sim \mathcal{U}[0.35, 0.72]$), LOLA anchor strength, and low-frequency LOLA vertical interpolation error ($\pm 0.28$\,m RMS).
+
+\subsection{Coupled Two-Channel Thermal Equilibrium, Water-Ice Stability \& Earth DTE Comms}
+Because lunar regolith absorbs $1 - A_b \approx 88\%$ of incident sunlight ($A_b = 0.12$) and re-radiates in the thermal infrared ($\varepsilon = 0.95$), warm-wall thermal IR dominates reflected visible sunlight in heating PSR floors~\cite{vasavada1999near,paige2010diviner}. Sweeping $N_\phi=24$ solar longitudes across a southern summer solstice lunar day ($\beta_{\mathrm{sub}} = -1.542^\circ$), each macro wall patch emits both reflected shortwave flux $J_{\mathrm{SW},j} = A_b S_0 \mu_{0,j} V_j$ ($S_0 = 1361\,\mathrm{W\,m^{-2}}$) and longwave IR exitance $J_{\mathrm{IR},j} = \max\big((1-A_b)S_0\mu_{0,j}V_j + q_{\mathrm{geo}},\, \varepsilon\sigma_{\mathrm{SB}} T_{\mathrm{night}}^4\big)$, plus 2nd-bounce macro inter-reflection. Integrating directional wall irradiance over our reconstructed 2\,m/px floor normals $\mathbf{n}(x,y)$, local sub-meter self-shadowing $V_{\mathrm{local}}$, lunar geothermal heat flux ($q_{\mathrm{geo}} = 0.018\,\mathrm{W\,m^{-2}}$), and local horizon sky-view factor $f_{\mathrm{sky}}(x,y) = \frac{1}{N}\sum_a \cos^2(\theta_{\mathrm{hor},a})$ yields instantaneous radiative equilibrium temperature:
+\begin{equation}
+  T(\mathbf{p};\phi_s) = \left(\frac{Q_{\mathrm{dir}} + Q_{\mathrm{IR}} + Q_{\mathrm{SW}} + q_{\mathrm{geo}}}{\varepsilon \sigma_{\mathrm{SB}} f_{\mathrm{sky,eff}}(\mathbf{p})}\right)^{1/4}.
+\end{equation}
+Water-ice vacuum sublimation rate at peak summer temperature $T_{\max}(x,y)$ follows Hertz--Knudsen kinetics~\cite{schorghofer2007subsurface}:
+\begin{equation}
+  \dot{z}_{\mathrm{H_2O}}(T) = \frac{3.56\times 10^{12}\,e^{-6141.667/T}}{\rho_{\mathrm{ice}}}\sqrt{\frac{m_{\mathrm{H_2O}}}{2\pi k_B T}},
+\end{equation}
+identifying surface water-ice cold traps ($T_{\max} < 110$\,K) and shallow subsurface stability zones ($110$--$145$\,K). Simultaneously, Direct-to-Earth (DTE) radio line-of-sight visibility is ray-marched over a $7\times 7$ arcsine-weighted lunar optical libration box ($\Delta\lambda_\oplus \in [-7.9^\circ, +7.9^\circ]$, $\Delta\beta_\oplus \in [-6.7^\circ, +6.7^\circ]$) against both macro crater rims and local 3D terrain.
+
+\subsection{Self-Supervised Physics-Informed Neural Prior (\texttt{SolarConditionedUNet})}
+To amortize SFS inference from seconds to milliseconds---and unlock single-image ($K=1$) 3D recovery---we design a 1.03M-parameter permutation-invariant sun-conditioned U-Net (\texttt{SolarConditionedUNet}). For each orbital view $k \in \{1..K\}$, a shared multi-scale encoder consumes 7 exposure- and scale-invariant channels $[I_{\mathrm{rel},k}, R_{\mathrm{prior,rel},k}, I_{\mathrm{rel},k}-R_{\mathrm{prior,rel},k}, s_{k,x}, s_{k,y}, s_{k,z}, |\nabla z_{\mathrm{LOLA}}|]$. At every U-Net scale, \textbf{Sun-Aware Cross-View Attention Pooling} fuses variable numbers of views via $\mathrm{Concat}(\sum_k \alpha_k F_k, \max_k F_k)$, and a skip-connected decoder predicts dimensionless elevation residuals $\Delta \hat{z}_{\mathrm{px}}$ scaled by pixel size $p$ ($\hat{z} = z_{\mathrm{LOLA}} + p\Delta\hat{z}_{\mathrm{px}}$), albedo $\hat{\rho}$, and uncertainty $\hat{\sigma}_z$. Crucially, the network is trained \textbf{100\% self-supervised with zero ground-truth DEMs}: gradients flow from observed images through our differentiable BRDF + cast-shadow renderer directly into network weights, using cross-view relighting dropout ($K_{\mathrm{in}}\in\{1..4\}$ supervised on all views) so even single-view predictions learn true 3D crater depth.
 
 \section{Experiments \& Real NASA Results}
 
 \subsection{Multi-Site Real ShadowCam PSR Benchmark}
-We evaluate four models across three 100\%-permanently-shadowed South Pole craters (all verified 100.0\% PSR via official NASA \texttt{LPSR\_80S\_20MPP\_ADJ}): \textbf{Shackleton} ($-89.67^\circ$S, $129.78^\circ$E; $+4.5$\,km rim), \textbf{Faustini} ($-87.18^\circ$S, $84.31^\circ$E; $+3.3$\,km rim), and \textbf{Shoemaker} ($-88.14^\circ$S, $45.91^\circ$E; $+2.1$\,km rim). In all evaluations, reconstructed 3D geometry and albedo are strictly frozen when predicting held-out unseen ShadowCam orbits (fitting only 4 rigid alignment/exposure scalars per test orbit). Table~\ref{tab:psr} and Figs.~\ref{fig:psr_bars}--\ref{fig:psr_vis} summarize held-out high-frequency structural correlation (\text{HF}\,$r$, high-pass $\sigma=10$\,px isolating 2--25\,m floor micro-topography).
+We evaluate across three 100\%-permanently-shadowed South Pole craters (all verified 100.0\% PSR via official NASA \texttt{LPSR\_80S\_20MPP\_ADJ}): \textbf{Shackleton} ($-89.67^\circ$S, $129.78^\circ$E; $+4.52$\,km rim), \textbf{Faustini} ($-87.18^\circ$S, $84.31^\circ$E; $+3.93$\,km rim), and \textbf{Shoemaker} ($-88.14^\circ$S, $45.91^\circ$E; $+6.12$\,km rim). Reconstructed 3D geometry and albedo are strictly frozen when predicting held-out unseen ShadowCam orbits (Table~\ref{tab:psr} and Figs.~\ref{fig:psr_bars}--\ref{fig:psr_vis}).
 
 \begin{table}[t]
 \centering
@@ -93,31 +125,122 @@ Shoemaker (6 views)  & 0.476 & 0.717 & \textbf{0.760} & 0.753 & +59.8\% \\
 \end{figure*}
 
 \subsection{Full-Diameter 1+2-Bounce, Raw LOLA Laser Validation \& Epistemic UQ Calibration}
-Expanding macro crater windows to full crater diameter---32\,km for Shackleton ($+4.52$\,km rim), 64\,km for Faustini ($+3.93$\,km rim), and 68\,km for Shoemaker ($+6.12$\,km rim, recovering $+4.07$\,km of previously clipped outer wall)---and adding physical 2-bounce wall inter-reflection lifts Shackleton's unseen ShadowCam \text{HF}\,$r$ from \textbf{0.587} (LOLA) to \textbf{0.759} (1-bounce) and \textbf{0.792} (1+2-bounce, \textbf{+34.9\%} gain), achieving a 3-crater mean of \textbf{0.776}.
+Expanding macro crater windows to full crater diameter---32\,km for Shackleton, 64\,km for Faustini, and 68\,km for Shoemaker (recovering $+4.07$\,km of previously clipped outer wall)---and adding physical 2-bounce wall inter-reflection lifts Shackleton's unseen ShadowCam \text{HF}\,$r$ from \textbf{0.587} (LOLA) to \textbf{0.759} (1-bounce) and \textbf{0.792} (1+2-bounce, \textbf{+34.9\%} gain), achieving a 3-crater mean of \textbf{0.776}.
 
-To address the absence of 2\,m/px laser grids inside PSRs, we directly validated our 2.0\,m/px reconstructions against \textbf{607 strict interior raw NASA LRO LOLA RDR individual laser-altimetry shots} queried from NASA PDS ODE GDS (249 in Shackleton, 187 in Faustini, 171 in Shoemaker; Fig.~\ref{fig:rigor}). Our 3D DEMs remain metrically faithful to raw LOLA laser tracks (1.25--1.69\,m RMSE vs.\ LOLA's own 0.90--1.68\,m raw inter-track geodetic scatter). Critically, raw LOLA shots expose that data-only bootstrap ensembles are severely overconfident ($\bar{\sigma}_z = 0.06$--0.10\,m, only 9.6--15.5\% $2\sigma$ shot coverage), whereas our \textbf{Epistemic Physics-Perturbed UQ} ($\bar{\sigma}_z = 0.39$--0.46\,m) improves empirical $2\sigma$ coverage by \textbf{3.3$\times$--6.3$\times$} (45.0--60.6\% against noisy unadjusted RDR shots). On a controlled Shackleton-scale synthetic PSR benchmark with realistic unmodeled wall-albedo variation ($\pm 18\%$) and anisotropic scattering, LunarSFS cuts metric height RMSE by \textbf{51.3\%} (0.408\,m $\to$ 0.199\,m) with an unbiased metric depth-scale slope of \textbf{1.042} ($r=0.905$) while Epistemic UQ lifts $2\sigma$ coverage from 43.6\% (data-only) to \textbf{97.7\%} (matching the 95.4\% Gaussian target).
+Direct validation against \textbf{607 strict interior raw NASA LRO LOLA RDR individual laser-altimetry footprints} (249 Shackleton, 187 Faustini, 171 Shoemaker; Fig.~\ref{fig:rigor}) confirms metric fidelity (1.25--1.69\,m RMSE vs.\ LOLA's 0.90--1.68\,m inter-track geodetic scatter) while exposing severe overconfidence in data-only bootstrap UQ ($\bar{\sigma}_z = 0.06$--0.10\,m, only 9.6--15.5\% $2\sigma$ coverage). Our \textbf{Epistemic Physics-Perturbed UQ} ($\bar{\sigma}_z = 0.39$--0.46\,m) lifts $2\sigma$ footprint coverage by \textbf{3.3$\times$--6.3$\times$} (45.0--60.6\%). On a controlled Shackleton-scale synthetic PSR truth benchmark with $\pm 18\%$ unmodeled wall-albedo error, LunarSFS cuts height RMSE by \textbf{51.3\%} (0.408\,m $\to$ 0.199\,m) with an unbiased metric depth-scale slope of \textbf{1.042} ($r=0.905$) and calibrated \textbf{97.7\%} $2\sigma$ coverage (vs.\ 43.6\% data-only; target 95.4\%).
 
 \begin{figure*}[t]
   \centering
   \includegraphics[width=\linewidth]{figures/lola_rdr_and_uq_validation.png}
-  \caption{Left: Empirical $2\sigma$ uncertainty calibration comparing overconfident Data-Only Bootstrap UQ against Epistemic Physics-Perturbed UQ across 607 raw NASA LRO LOLA RDR laser footprints and synthetic Shackleton-scale truth. Right: Full-diameter (32--68\,km) crater rims and 1+2-bounce macro-wall radiosity unseen ShadowCam performance.}
+  \caption{Left: Empirical $2\sigma$ uncertainty calibration comparing Data-Only Bootstrap UQ against Epistemic Physics-Perturbed UQ across 607 raw NASA LOLA RDR laser footprints and synthetic Shackleton-scale truth. Right: Full-diameter (32--68\,km) 1+2-bounce macro-wall radiosity unseen ShadowCam performance.}
   \label{fig:rigor}
 \end{figure*}
 
-\subsection{Reiner Gamma Swirl Disentanglement \& Apollo Sites}
-To stress-test albedo--topography separation on sunlit LRO LROC NAC data, we evaluated Reiner Gamma ($7.50^\circ$N, $301.00^\circ$E, 1.0\,m/px) against NASA's 5\,m/px stereo DTM (\texttt{NAC\_DTM\_REINER.TIF}). Classic constant-albedo SFS hallucinates severe east--west ridge artifacts across the bright magnetic swirl (\textbf{2.665\,m} RMSE, 14.66\,dB relight PSNR), whereas LunarSFS's joint height--albedo ensemble reduces height error by \textbf{88.7\%} to \textbf{0.300\,m} RMSE (\textbf{26.11\,dB} calibrated relight PSNR, $\bar{\sigma}_z = 0.347$\,m). At Apollo 17 (1.4\,m/px), LunarSFS reduces RMSE vs.\ NASA's 2\,m stereo DTM by 21.9\% (0.435\,m $\to$ 0.339\,m) and automatically flags the 1972 \emph{Challenger} LM descent stage; at Apollo 11 (0.40\,m/px), it achieves 28.22\,dB held-out relighting PSNR and resolves \emph{Eagle} LM and 12\,m craters absent from the 2\,m stereo DTM.
+\subsection{Kilometer-Scale (1\,km $\times$ 1\,km) Shackleton PSR Mosaic}
+Stitching 9 overlapping Hann-blended $200\times 200$ tiles across a $1000\times 1000$\,m ($920\times 920$\,m interior, 2.0\,m/px) swath of Shackleton's 100\% PSR floor---recomputing the physical 1+2-bounce macro-wall light field at every tile's exact $(X, Y)$ coordinate---lifts tile-mean unseen ShadowCam \text{HF}\,$r$ from \textbf{0.380} (LOLA) to \textbf{0.730} (\textbf{+92.2\%}), with mean epistemic $\bar{\sigma}_z = 0.31$\,m and \textbf{66.9\%} Artemis-safe ($<10^\circ$ $+2\sigma$ slope) landing area (Fig.~\ref{fig:mosaic}).
 
-\subsection{Artemis III Connecting Ridge Reconnaissance}
-Applying LunarSFS's $+2\sigma$ hazard analyzer and 36-azimuth polar solar visibility model to NASA PGDA 10\,m/px LOLA + \texttt{LPSR} data over the official Artemis III Shackleton--de Gerlache Connecting Ridge ($-89.45^\circ$S, $222.70^\circ$E; 212.9\,m relief) identifies a 100\%-illuminated Peak-of-Eternal-Light landing pad (at $3^\circ$ grazing polar sun, $+2\sigma$ slope $2.2^\circ$) positioned 1,009\,m along the sunlit ridge spine from a major official NASA LPSR cold-trap crater.
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/shackleton_1km_mosaic.png}
+  \caption{Seamless 1\,km $\times$ 1\,km (920\,m interior, 2.0\,m/px) Shackleton Crater PSR 3D mosaic stitched from 9 Hann-blended spatially varying 1+2-bounce radiosity + Epistemic UQ tiles (\text{HF}\,$r$: 0.380 $\to$ 0.730, +92.2\%).}
+  \label{fig:mosaic}
+\end{figure*}
 
-\section{Discussion: Observability \& Physics Ablations}
-Our three-crater ShadowCam benchmark uncovers two practical lessons for planetary PSR photometric stereo:
+\subsection{Sub-Meter Water-Ice Cold-Traps \& Earth DTE Comms}
+Coupling our 1+2-bounce wall radiosity with Stefan--Boltzmann thermal equilibrium reproduces published NASA LRO Diviner radiometer bounds~\cite{paige2010diviner,williams2019seasonal} across all four polar sites with zero empirical tuning (Table~\ref{tab:thermal} and Fig.~\ref{fig:thermal}). Across Shackleton's 1\,km floor, warm-wall thermal IR supplies \textbf{7.9$\times$} more absorbed heating than reflected sunlight, yielding $T_{\max} = 70.9$\,K (53.3--87.7\,K) and \textbf{100.0\%} surface $\mathrm{H_2O}$ cold-trap stability ($<110$\,K). Crucially, compared against blurry 10\,m/px LOLA thermal maps, our 2\,m/px ShadowCam DEM uncovers \textbf{$\pm 1.67$\,K RMS} sub-meter thermal contrast and \textbf{8.9\%} fresh micro-crater cold pockets $>2$\,K colder than LOLA predicts (down to \textbf{$-$15.3\,K} shift, reaching 53.3\,K---cold enough even for $\mathrm{CO_2}$ super-cold-traps). Meanwhile, NASA's Artemis III Shackleton--de Gerlache Connecting Ridge ($-89.45^\circ$S, $222.70^\circ$E) achieves \textbf{42.9\%} peak Direct-to-Earth radio visibility and 100\% $3^\circ$-elevation solar illumination ($+2\sigma$ slope $2.2^\circ$) within a 1,067\,m A$^*$ rover traverse of an official NASA LPSR cold trap plunging to \textbf{48.6\,K}.
+
+\begin{table}[t]
+\centering
+\caption{First-principles coupled IR+SW thermal equilibrium, surface $\mathrm{H_2O}$ cold-trap fraction ($<110$\,K), and Direct-to-Earth (DTE) visibility across real NASA South Pole sites.}
+\label{tab:thermal}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{South Pole Site} & \textbf{Peak $T_{\max}$ (K)} & \textbf{Mean $T$ (K)} & \textbf{$\mathrm{H_2O}$ Ice} & \textbf{Earth DTE} \\
+\midrule
+Shackleton 1\,km (2\,m/px) & 70.9 (53.3--87.7) & 57.9 & \textbf{100.0\%} & 0.0\% (Relay) \\
+Shackleton Core (2\,m/px)  & 71.7 (59.0--89.2) & 57.5 & \textbf{100.0\%} & 0.0\% (Relay) \\
+Faustini PSR               & 56.1 (42.9--68.5) & 40.2 & \textbf{100.0\%} & 0.0\% (Relay) \\
+Shoemaker PSR              & 53.8 (43.3--65.6) & 43.6 & \textbf{100.0\%} & 14.2\% \\
+Artemis III Ridge          & 243.0 (48.6--320.5) & 131.3 & 0.1\% (48.6\,K) & \textbf{42.9\% peak} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/shackleton_1km_thermal_ice.png}
+  \caption{Shackleton 1\,km $\times$ 1\,km PSR thermal equilibrium \& water-ice stability. Compared to LOLA 10\,m/px (left, showing laser-track striping), LunarSFS 2\,m/px (center-left) resolves hundreds of fresh floor craters with up to $\pm 15.3$\,K thermal contrast (center-right) and 8-order-of-magnitude variation in Hertz--Knudsen $\mathrm{H_2O}$ sublimation rate (right).}
+  \label{fig:thermal}
+\end{figure*}
+
+\subsection{Hapke BRDF, Off-Nadir 3D Parallax, Reiner Gamma \& Apollo Sites}
+Switching from McEwen Lunar-Lambert to our differentiable \textbf{Hapke BRDF} lifts real NASA Apollo 17 (1.4\,m/px) held-out LROC NAC relight PSNR by \textbf{+2.53\,dB} (20.41 $\to$ \textbf{22.94\,dB}, Fig.~\ref{fig:hapke}). Under $\pm 18^\circ$ off-nadir spacecraft slews over steep craters, differentiable \textbf{3D relief parallax} cuts reconstruction RMSE by \textbf{$-$37.4\%} (1.156\,m $\to$ \textbf{0.723\,m}) relative to rigid 2D alignment. On Reiner Gamma ($7.50^\circ$N, $301.00^\circ$E, 1.0\,m/px), joint height--albedo optimization eliminates magnetic-swirl shape hallucinations, cutting RMSE vs.\ NASA's 5\,m stereo DTM by \textbf{88.7\%} (2.665\,m constant-albedo $\to$ \textbf{0.300\,m}, 26.11\,dB relight PSNR). At Apollo 17 (1.4\,m/px) and Apollo 11 (0.40\,m/px, 28.22\,dB), LunarSFS resolves the 1969 \emph{Eagle} and 1972 \emph{Challenger} Lunar Module descent stages in 3D without USGS ISIS.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/hapke_and_parallax.png}
+  \caption{Left: Differentiable Hapke BRDF (+2.53\,dB on real Apollo 17 LROC NAC relighting). Right: Off-nadir 3D relief parallax ($-37.4\%$ steep-crater RMSE at $\pm 18^\circ$).}
+  \label{fig:hapke}
+\end{figure}
+
+\subsection{Self-Supervised Physics-Informed Neural Prior (Zero-Shot Real Apollo 11)}
+We trained \texttt{SolarConditionedUNet} (1.03M params) for 320 steps (26.6\,s on CPU) using \textbf{100\% self-supervised physics loss} (zero ground-truth DTM!) on 20 procedural lunar scenes plus real NASA Apollo 17 and Reiner Gamma NAC crops, then evaluated \textbf{strictly zero-shot} on unseen synthetic terrain and unseen real NASA \textbf{Apollo 11 Tranquility Base (0.40\,m/px)} (Table~\ref{tab:neural}, Fig.~\ref{fig:neural}). A single 90--179\,ms forward pass immediately resolves the \emph{Eagle} Lunar Module and 12\,m craters from a flat prior (including single-image $K=1$ recovery lifting \text{HF}\,$r$ $9.7\times$ from 0.065 to 0.633!), while \textbf{Hybrid Neural + 35 Physics Steps} beats 180-step optimization from scratch in \textbf{one-fifth the wall-clock time (5.0$\times$--5.3$\times$ speedup)}.
+
+\begin{table}[t]
+\centering
+\caption{Zero-shot amortized neural SFS \& hybrid refinement (trained with zero ground-truth DEMs).}
+\label{tab:neural}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Benchmark / Method} & \textbf{RMSE / PSNR} & \textbf{HF $r$} & \textbf{Time} & \textbf{Speedup} \\
+\midrule
+Synth (128$^2$) --- LOLA Prior & 0.775\,m / 15.55\,dB & 0.032 & --- & --- \\
+Synth --- Zero-Shot $K=1$ & 0.576\,m / 18.59\,dB & 0.719 & \textbf{49\,ms} & \textbf{185$\times$} \\
+Synth --- Zero-Shot $K=4$ & 0.483\,m / 22.03\,dB & 0.887 & 105\,ms & 87$\times$ \\
+Synth --- \textbf{Hybrid NN+35} & \textbf{0.261\,m / 29.52\,dB} & \textbf{0.977} & \textbf{1.71\,s} & \textbf{5.3$\times$} \\
+Synth --- Scratch 180 Steps & 0.276\,m / 29.47\,dB & 0.977 & 9.12\,s & 1.0$\times$ \\
+\midrule
+Apollo 11 (Real) --- Prior & 24.22\,dB & 0.065 & --- & --- \\
+Apollo 11 --- Zero-Shot $K=1$ & 26.30\,dB & 0.633 & \textbf{90\,ms} & \textbf{141$\times$} \\
+Apollo 11 --- \textbf{Hybrid NN+35} & \textbf{30.07\,dB} & \textbf{0.723} & \textbf{2.54\,s} & \textbf{5.0$\times$} \\
+Apollo 11 --- Scratch 180 & 29.98\,dB & 0.719 & 12.66\,s & 1.0$\times$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/neural_prior_benchmark.png}
+  \caption{Self-supervised \texttt{SolarConditionedUNet} zero-shot generalization (zero ground-truth DTM in training). Top: unseen synthetic terrain recovered from a single image ($K=1$, 49\,ms) and polished in 35 steps. Bottom: unseen real NASA Apollo 11 Tranquility Base (0.40\,m/px) where a single forward pass recovers the \emph{Eagle} LM and 12\,m craters before 5.0$\times$-faster hybrid refinement.}
+  \label{fig:neural}
+\end{figure*}
+
+\section{Discussion: Observability \& Design Lessons}
+Our multi-crater benchmarks yield three general engineering principles for lunar SFS:
 \begin{enumerate}
-  \item \textbf{Azimuth Diversity Criterion:} In Shackleton ($180^\circ$ opposite sunlit walls) and Shoemaker ($57^\circ$ azimuth spread), 3D radiosity decisively outperforms the frozen-LOLA 2D Albedo baseline because shadow polarity reverses across passes. In Faustini, where available high-SNR COGs clustered within $45^\circ$ of a single illuminated wall azimuth at $2.9^\circ$ elevation (and crater diameter 42\,km exceeds the 28\,km macro window), 2D albedo partially absorbs single-sided shading (0.880 vs.\ 0.849). Reliable PSR topography recovery therefore requires multi-azimuth bounce coverage ($\ge 90^\circ$ wall span) and crater-scale macro DEM windows ($\ge 1.3\times$ crater diameter).
-  \item \textbf{Isotropic vs.\ Anisotropic Bounce Generalization:} Pure 1-bounce Lambertian macro-wall radiosity (0.779 mean \text{HF}\,$r$) consistently edges out the higher-capacity Anisotropic Lunar-Lambert + Residual model (0.761) on unseen orbits. Integrating over extended, rough sunlit crater walls physically averages directional phase effects into a smooth diffuse source, whereas extra per-view directional parameters slightly overfit when $N_{\mathrm{train}} \le 4$.
+  \item \textbf{Azimuth Diversity Criterion:} In Shackleton ($180^\circ$ opposite sunlit walls) and Shoemaker ($57^\circ$ spread), 3D radiosity decisively outperforms frozen-LOLA 2D Albedo because shadow polarity reverses across orbits. In Faustini, where available COGs clustered within $45^\circ$ of one wall azimuth, 2D albedo can partially memorize single-sided shading. Reliable PSR topography therefore requires $\ge 90^\circ$ wall-bounce azimuth span and full-diameter ($\ge 1.3\times$ crater diameter) macro DEMs.
+  \item \textbf{Isotropic Wall Integration vs.\ Over-Parameterization:} Extended rough crater walls act as physically smoothed diffuse emitters; isotropic 1+2-bounce macro radiosity generalizes better to unseen passes than over-parameterized directional residual models when $N_{\mathrm{train}} \le 4$.
+  \item \textbf{Sub-Pixel Alignment Before Multi-View Neural Fusion:} On unseen real Apollo 11 strips, zero-shot single-image ($K=1$) neural inference (\text{HF}\,$r=0.633$) outperformed raw unaligned multi-view pooling ($0.480$) because real NAC orbits carry $\pm 1$--2\,px pointing offsets; following neural initialization with 35 physics refinement steps resolves both alignment and metric accuracy ($30.07$\,dB, $5.0\times$ faster than scratch).
 \end{enumerate}
 
-\section{Reproducibility \& Open-Source Software}
-All datasets, scripts, unit tests, interactive 3D WebGL2 mission viewers (with live uncertainty-aware A$^*$ rover planning), and an any-coordinate CLI (\texttt{lunarsfs reconstruct --lat ... --lon ...}) are released under the MIT License at \url{https://github.com/orchardbirds/lunarsfs}, with a live interactive browser showcase at \url{https://orchardbirds.github.io/lunarsfs/}.
+\section{Open-Source Software \& Reproducibility}
+\texttt{LunarSFS} is available on PyPI (\texttt{pip install lunarsfs}) and GitHub (\url{https://github.com/orchardbirds/lunarsfs}, MIT License), featuring a local ``Click Any Spot on the Moon'' web app (\texttt{lunarsfs app}), any-coordinate NASA CLI (\texttt{lunarsfs reconstruct --lat ... --lon ...}), 25 automated tests, and a live 7-site interactive 3D WebGL2 showcase with live LOLA\,|\,LunarSFS split-wipe, water-ice cold traps, Earth DTE comms, and VIPER/LTV rover simulation at \url{https://orchardbirds.github.io/lunarsfs/}.
+
+\begin{thebibliography}{99}
+\bibitem{alexandrov2018asp} O. Alexandrov and R. A. Beyer, ``Multiview shape-from-shading for planetary images,'' \emph{Earth and Space Science}, vol. 5, no. 10, pp. 652--666, 2018.
+\bibitem{hapke1981bidirectional} B. Hapke, ``Bidirectional reflectance spectroscopy: 1. Theory,'' \emph{J. Geophys. Res.}, vol. 86, no. B4, pp. 3039--3054, 1981.
+\bibitem{hapke2012theory} B. Hapke, \emph{Theory of Reflectance and Emittance Spectroscopy}, 2nd ed. Cambridge University Press, 2012.
+\bibitem{lin2021barf} C.-H. Lin, W.-C. Ma, A. Torralba, and S. Lucey, ``BARF: Bundle-adjusting neural radiance fields,'' in \emph{Proc. IEEE/CVF ICCV}, pp. 5741--5751, 2021.
+\bibitem{mcewen1991photometric} A. S. McEwen, ``Photometric functions for photoclinometry and other applications,'' \emph{Icarus}, vol. 92, no. 2, pp. 298--311, 1991.
+\bibitem{paige2010diviner} D. A. Paige et al., ``Diviner Lunar Radiometer observations of cold traps in the Moon's south polar region,'' \emph{Science}, vol. 330, no. 6003, pp. 479--482, 2010.
+\bibitem{robinson2010lroc} M. S. Robinson et al., ``Lunar Reconnaissance Orbiter Camera (LROC) instrument overview,'' \emph{Space Sci. Rev.}, vol. 150, pp. 81--124, 2010.
+\bibitem{robinson2023shadowcam} M. S. Robinson et al., ``ShadowCam instrument and investigation overview,'' \emph{J. Astron. Space Sci.}, vol. 40, no. 4, pp. 149--171, 2023.
+\bibitem{schorghofer2007subsurface} N. Schorghofer and G. J. Taylor, ``Subsurface migration of $\mathrm{H_2O}$ at lunar cold traps,'' \emph{J. Geophys. Res. Planets}, vol. 112, E02010, 2007.
+\bibitem{smith2010lola} D. E. Smith et al., ``The Lunar Orbiter Laser Altimeter investigation on the Lunar Reconnaissance Orbiter mission,'' \emph{Space Sci. Rev.}, vol. 150, pp. 209--241, 2010.
+\bibitem{vasavada1999near} A. R. Vasavada, D. A. Paige, and S. E. Wood, ``Near-surface temperatures on Mercury and the Moon and the stability of polar ice deposits,'' \emph{Icarus}, vol. 141, no. 2, pp. 179--193, 1999.
+\bibitem{williams2019seasonal} J.-P. Williams et al., ``Seasonal polar temperatures on the Moon,'' \emph{J. Geophys. Res. Planets}, vol. 124, no. 10, pp. 2505--2521, 2019.
+\end{thebibliography}
 
 \end{document}
