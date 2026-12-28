@@ -30,6 +30,7 @@ class SolverConfig:
     shadow_softness_start: float = 18.0
     shadow_softness_end: float = 120.0
     use_shadows: bool = True
+    reflectance_model: str = "lunar_lambert"
     lola_sigma_m: float = 5.5
     log_every: int = 90
     # Milestone 2: self-calibrating geometric alignment & radiometric gain recovery
@@ -80,6 +81,7 @@ def evaluate_reconstruction(
     albedo_pred: torch.Tensor,
     shadow_steps: int = 48,
     aligner: DifferentiableImageAligner | None = None,
+    reflectance_model: str = "lunar_lambert",
 ) -> tuple[dict[str, float], torch.Tensor]:
     """Compute physical 3D accuracy, alignment recovery, and held-out relighting metrics."""
     b = 4
@@ -120,6 +122,7 @@ def evaluate_reconstruction(
         scene.test_sun_vecs,
         scene.test_view_vecs,
         pixel_scale=scene.pixel_scale,
+        reflectance_model=reflectance_model,
         use_shadows=True,
         shadow_steps=max(shadow_steps, scene.height_gt.shape[0] // 2),
         shadow_softness=160.0,
@@ -245,6 +248,7 @@ def solve_photometric_stereo(
             scene.train_sun_vecs,
             scene.train_view_vecs,
             pixel_scale=scene.pixel_scale,
+            reflectance_model=config.reflectance_model,
             use_shadows=config.use_shadows,
             shadow_steps=config.shadow_steps,
             shadow_softness=softness,
@@ -340,7 +344,12 @@ def solve_photometric_stereo(
     with torch.no_grad():
         height_final, albedo_final = model(progress=1.0)
     metrics, relight_pred = evaluate_reconstruction(
-        scene, height_final, albedo_final, shadow_steps=config.shadow_steps, aligner=aligner
+        scene,
+        height_final,
+        albedo_final,
+        shadow_steps=config.shadow_steps,
+        aligner=aligner,
+        reflectance_model=config.reflectance_model,
     )
 
     return ReconstructionResult(

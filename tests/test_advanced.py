@@ -179,3 +179,45 @@ def test_macro_wall_bounce_radiosity_and_polar_ephemeris() -> None:
     imgs2.mean().backward()
     assert h_floor2.grad is not None and torch.isfinite(h_floor2.grad).all()
     assert w_res.grad is not None and torch.isfinite(w_res.grad).all()
+
+
+def test_hapke_brdf_and_off_nadir_3d_parallax_differentiable() -> None:
+    """Verify differentiable Hapke BRDF and off-nadir 3D relief parallax propagate finite gradients."""
+    from lunarsfs.models.alignment import project_off_nadir_parallax
+    from lunarsfs.physics.normals import height_to_normals
+    from lunarsfs.physics.reflectance import hapke_reflectance, render_lunar_images
+
+    h = torch.randn((24, 24), requires_grad=True)
+    w = torch.full((24, 24), 0.30, requires_grad=True)
+    rough = torch.tensor(18.0, requires_grad=True)
+    sun = torch.tensor([[0.8, 0.0, 0.6], [-0.7, 0.2, 0.68]], dtype=torch.float32)
+    sun = sun / sun.norm(dim=-1, keepdim=True)
+    view = torch.tensor([[0.30, 0.0, 0.954], [-0.25, 0.10, 0.963]], dtype=torch.float32)
+    view = view / view.norm(dim=-1, keepdim=True)
+
+    normals = height_to_normals(h, pixel_scale=0.5)
+    rad = hapke_reflectance(normals, w, sun, view, roughness_deg=rough)
+    assert rad.shape == (2, 24, 24) and torch.isfinite(rad).all() and (rad >= 0.0).all()
+
+    warped = project_off_nadir_parallax(rad, h, view, pixel_scale=0.5)
+    warped.mean().backward()
+    assert h.grad is not None and torch.isfinite(h.grad).all() and h.grad.abs().sum() > 0
+    assert w.grad is not None and torch.isfinite(w.grad).all()
+    assert rough.grad is not None and torch.isfinite(rough.grad).all()
+
+    # Also verify render_lunar_images(..., reflectance_model="hapke")
+    imgs, _, _ = render_lunar_images(h.detach(), torch.full((24, 24), 0.12), sun, view, reflectance_model="hapke")
+    assert imgs.shape == (2, 24, 24) and torch.isfinite(imgs).all()
+
+
+def test_webapp_html_and_cli_parser() -> None:
+    """Verify LunarSFS Studio web app HTML generation and `lunarsfs app` CLI wiring."""
+    from lunarsfs.cli import build_parser
+    from lunarsfs.webapp import PRESET_PINS, _build_app_html
+
+    html = _build_app_html()
+    assert "LunarSFS Studio" in html and "moonMap" in html and "/api/reconstruct" in html
+    assert len(PRESET_PINS) >= 8
+
+    args = build_parser().parse_args(["app", "--port", "8899"])
+    assert args.command == "app" and args.port == 8899

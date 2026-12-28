@@ -65,6 +65,60 @@ def warp_images_batch(
     return warped
 
 
+def project_off_nadir_parallax(
+    images: torch.Tensor,
+    height: torch.Tensor,
+    view_vecs: torch.Tensor,
+    pixel_scale: float = 0.5,
+    datum_m: float | torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Differentiably apply 3D terrain relief displacement (parallax) for off-nadir spacecraft passes.
+
+    For a spacecraft viewing along unit vector `v = (vx, vy, vz)` pointing from surface toward
+    the orbiter in (East, North, Up), a feature at height `dz = z - datum` projects horizontally
+    in the map-projected image plane by:
+        dx_px = -(dz / pixel_scale) * (vx / vz)   [+col = East]
+        dy_px = +(dz / pixel_scale) * (vy / vz)   [+row = South]
+
+    Fully differentiable w.r.t. BOTH `images` and `height` via `F.grid_sample`!
+    """
+    N, H, W = images.shape
+    device, dtype = images.device, images.dtype
+    if view_vecs.ndim == 1:
+        view_vecs = view_vecs.unsqueeze(0).expand(N, 3)
+
+    if datum_m is None:
+        dz = height - height.mean()
+    else:
+        dz = height - datum_m
+
+    # Horizontal relief shift per pixel (N, H, W)
+    vz = view_vecs[:, 2].clamp(min=0.25)
+    tan_e_x = (view_vecs[:, 0] / vz).view(N, 1, 1)
+    tan_e_y = (view_vecs[:, 1] / vz).view(N, 1, 1)
+
+    dx_px = -(dz.unsqueeze(0) / pixel_scale) * tan_e_x
+    dy_px = (dz.unsqueeze(0) / pixel_scale) * tan_e_y
+
+    # Base normalized [-1, 1] grid
+    ys = torch.linspace(-1.0, 1.0, H, device=device, dtype=dtype)
+    xs = torch.linspace(-1.0, 1.0, W, device=device, dtype=dtype)
+    gy, gx = torch.meshgrid(ys, xs, indexing="ij")
+
+    # Inverse lookup: pixel (x, y) in observed off-nadir image samples ortho surface at (x - dx, y - dy)
+    sx = gx.unsqueeze(0) - dx_px * (2.0 / max(W - 1, 1))
+    sy = gy.unsqueeze(0) - dy_px * (2.0 / max(H - 1, 1))
+    grid = torch.stack((sx, sy), dim=-1)
+
+    return F.grid_sample(
+        images.unsqueeze(1),
+        grid,
+        mode="bilinear",
+        padding_mode="border",
+        align_corners=True,
+    )[:, 0, :, :]
+
+
 class DifferentiableImageAligner(nn.Module):
     """Learnable per-image sub-pixel geometric warp and radiometric gain calibrator."""
 

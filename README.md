@@ -34,6 +34,17 @@ Scaled across **three 100%-permanently-shadowed South Pole craters** (*Shackleto
 
 ![Raw LOLA Laser & Epistemic UQ Calibration](docs/assets/lola_rdr_and_uq_validation.png)
 
+#### Kilometer-Scale (`1 km × 1 km`) Spatially Varying Shackleton PSR Mosaic
+Using `solve_tiled_shadowcam_psr` (`9` overlapping Hann-blended tiles, each computing its own exact local 1+2-bounce macro-wall radiosity field inside Shackleton Crater), LunarSFS maps nearly a full square kilometer of 100% permanent shadow at `2.0 m/px` (**`HF r: 0.380 → 0.730`, `+92.2%` gain** over NASA LOLA, mean epistemic $\sigma_z = 0.31\text{ m}$):
+
+![Shackleton 1 km PSR Mosaic](docs/assets/shackleton_1km_mosaic.png)
+
+#### Differentiable Hapke BRDF & Off-Nadir 3D Relief Parallax
+- **Hapke (1981/2012) Photometric Model (`hapke_reflectance`):** Differentiable single-scattering albedo, Chandrasekhar $H$-functions, opposition surge, and macroscopic surface roughness $\bar{\theta}$—boosting real Apollo 17 held-out LROC NAC relight PSNR by **`+2.53 dB`** (`20.41 → 22.94 dB`).
+- **Off-Nadir 3D Relief Parallax (`project_off_nadir_parallax`):** Differentiably models elevation-dependent relief displacement under off-nadir spacecraft slews ($\pm 18^\circ$), cutting steep-crater height RMSE by **`-37.4%`** (`1.156 m → 0.723 m`) compared to rigid 2D shift alignment.
+
+![Hapke BRDF and Off-Nadir 3D Relief Parallax](docs/assets/hapke_and_parallax.png)
+
 ---
 
 ### 2. Real NASA Apollo 17 & Apollo 11 Reconstructions (Zero USGS ISIS Required)
@@ -89,9 +100,12 @@ source .venv/bin/activate
 pip install -e ".[dev,geospatial]"
 ```
 
-### CLI Commands
+### CLI Commands & Interactive Web App
 
 ```bash
+# Launch LunarSFS Studio — interactive "Click Any Spot on the Moon" local web app (http://127.0.0.1:8765)
+lunarsfs app
+
 # Reconstruct ANY lunar (lat, lon) coordinate from live NASA orbital data -> GeoTIFF + .glb + 3D WebGL viewer
 lunarsfs reconstruct --lat 20.1908 --lon 30.7717          # Auto-selects LROC NAC photometric stereo
 lunarsfs reconstruct --lat -89.67 --lon 129.78            # Auto-selects South Pole ShadowCam PSR radiosity

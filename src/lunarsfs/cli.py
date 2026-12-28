@@ -664,6 +664,15 @@ def build_parser() -> argparse.ArgumentParser:
     rec.add_argument("--device", type=str, default="auto")
     rec.set_defaults(func=_run_reconstruct)
 
+    app_cmd = sub.add_parser(
+        "app",
+        help="Launch LunarSFS Studio — interactive 'Click Any Spot on the Moon' local web app.",
+    )
+    app_cmd.add_argument("--host", type=str, default="127.0.0.1")
+    app_cmd.add_argument("--port", type=int, default=8765)
+    app_cmd.add_argument("--work-dir", type=str, default=".")
+    app_cmd.set_defaults(func=lambda a: __import__("lunarsfs.webapp", fromlist=["run_webapp"]).run_webapp(a.host, a.port, a.work_dir))
+
     return parser
 
 
