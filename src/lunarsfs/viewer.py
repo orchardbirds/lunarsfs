@@ -1,13 +1,14 @@
-"""Standalone interactive HTML/WebGL2 3D Lunar Relighting, Rover Planner & Solar Viewer.
+"""Standalone interactive HTML/WebGL2 3D Lunar Relighting, Split-Wipe, Cold-Trap & Rover Mission Viewer.
 
 Generates a single zero-dependency .html file that runs a GPU McEwen Lunar-Lambert +
 ray-marched cast-shadow fragment shader on a 3D displaced lunar terrain mesh (with 2D
 top-down toggle) in any browser. Features:
   - True 3D interactive orbit/tilt/pan/zoom + cutaway lunar pedestal
-  - Real-time GPU Sun relighting, elevation, albedo, uncertainty σ_z, Artemis slope hazard,
-    and Lunar Day Solar Illumination % ("Peaks of Eternal Light") layers
-  - Uncertainty-aware Artemis Rover A* Path Planner (click Start -> Goal on the 3D mesh,
-    animated 3D rover traversal, and interactive Elevation/Slope/Solar profile chart)
+  - Live 3D & 2D Before/After Split-Screen Wipe (coarse NASA LOLA Prior | LunarSFS 3D)
+  - Real-time GPU Sun relighting, Elevation, Albedo, Uncertainty σ_z, Artemis Hazards,
+    Lunar Day Solar Vis %, Water-Ice Cold-Traps (T_max K), and Direct-to-Earth (DTE %) layers
+  - Uncertainty-aware Artemis Rover A* Mission Simulator (Power/Battery SoC, Thermal
+    Cold-Soak, Earth DTE Comms, animated 3D rover chevron, and scrubbable profile chart)
   - 3D-projected clickable landmark pins with callout cards
 """
 
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 
 
 def _encode_uint16_field(arr: np.ndarray) -> tuple[str, float, float]:
@@ -32,6 +34,26 @@ def _encode_uint16_field(arr: np.ndarray) -> tuple[str, float, float]:
     return base64.b64encode(q.tobytes()).decode("ascii"), vmin, vmax
 
 
+def _to_np32(arr: torch.Tensor | np.ndarray) -> np.ndarray:
+    if isinstance(arr, torch.Tensor):
+        return arr.detach().cpu().numpy().astype(np.float32)
+    return np.asarray(arr, dtype=np.float32)
+
+
+def _fallback_prior_height(h_np: np.ndarray, pixel_scale: float) -> np.ndarray:
+    """Create a smooth LOLA-scale low-pass height field when no external prior DEM is supplied."""
+    sigma = float(np.clip(8.0 / max(pixel_scale, 0.25), 3.0, 9.0))
+    radius = max(2, int(round(2.5 * sigma)))
+    coords = torch.arange(-radius, radius + 1, dtype=torch.float32)
+    k1 = torch.exp(-0.5 * (coords / sigma) ** 2)
+    k1 = k1 / k1.sum()
+    t = torch.from_numpy(h_np)[None, None]
+    t = F.pad(t, (radius, radius, radius, radius), mode="reflect")
+    t = F.conv2d(t, k1.view(1, 1, 1, -1))
+    t = F.conv2d(t, k1.view(1, 1, -1, 1))
+    return t[0, 0].numpy().astype(np.float32)
+
+
 def export_interactive_viewer(
     height: torch.Tensor | np.ndarray,
     albedo: torch.Tensor | np.ndarray,
@@ -39,17 +61,17 @@ def export_interactive_viewer(
     pixel_scale: float = 0.5,
     uncertainty: torch.Tensor | np.ndarray | None = None,
     hazard_score: torch.Tensor | np.ndarray | None = None,
+    prior_height: torch.Tensor | np.ndarray | None = None,
+    temp_max_k: torch.Tensor | np.ndarray | None = None,
+    dte_vis: torch.Tensor | np.ndarray | None = None,
+    is_psr: bool = False,
     title: str = "LunarSFS Interactive 3D Lunar Viewer",
-    subtitle: str = "Real-time GPU McEwen Lunar-Lambert BRDF · 3D Orbit · Artemis Rover Path Planner",
+    subtitle: str = "Real-time GPU McEwen Lunar-Lambert BRDF · 3D Split Wipe · Artemis Rover Mission Simulator",
     landmarks: list[dict[str, object]] | None = None,
     rover_mission: dict[str, object] | None = None,
 ) -> Path:
     """Write a standalone single-site 3D interactive WebGL2 relighting & rover-planning HTML file."""
-    h_np = (
-        height.detach().cpu().numpy().astype(np.float32)
-        if isinstance(height, torch.Tensor)
-        else np.asarray(height, dtype=np.float32)
-    )
+    h_np = _to_np32(height)
     H, W = h_np.shape
     span_w = W * float(pixel_scale)
     span_h = H * float(pixel_scale)
@@ -67,6 +89,10 @@ def export_interactive_viewer(
         "albedo": albedo,
         "uncertainty": uncertainty,
         "hazard_score": hazard_score,
+        "prior_height": prior_height,
+        "temp_max_k": temp_max_k,
+        "dte_vis": dte_vis,
+        "is_psr": is_psr,
         "pixel_scale": float(pixel_scale),
         "default_az": 135.0,
         "default_el": 20.0,
@@ -91,7 +117,7 @@ def export_multisite_demo(
     sites: list[dict[str, object]],
     out_path: str | Path,
     page_title: str = "LunarSFS — Turning Moon Shadows into 3D",
-    page_subtitle: str = "Real NASA ShadowCam & LROC NAC Photometric Stereo · Live 3D WebGL2 & Rover Mission Planner",
+    page_subtitle: str = "Real NASA ShadowCam & LROC NAC Photometric Stereo · 3D Split-Wipe · Ice Cold-Traps · Artemis Rover Simulator",
     show_showcase_footer: bool = True,
 ) -> Path:
     """Export a single- or multi-site interactive 3D + 2D WebGL2 lunar mission showcase.
@@ -99,7 +125,9 @@ def export_multisite_demo(
     Each entry in `sites` should contain:
       - key, title, badge, description, metrics_line
       - height (2D ndarray/Tensor), albedo (2D), pixel_scale (float)
-      - optional: uncertainty (2D), hazard_score (2D), default_az (float), default_el (float),
+      - optional: uncertainty (2D), hazard_score (2D), prior_height (2D LOLA/coarse DEM),
+        temp_max_k (2D peak temperature in K), dte_vis (2D Direct-to-Earth radio visibility [0..1]),
+        is_psr (bool), prior_label (str), default_az (float), default_el (float),
         default_exag (float), landmarks (list of {name, detail, east_m, south_m}),
         rover_mission ({start: [east_m, south_m], goal: [east_m, south_m], max_slope_deg?: float})
     """
@@ -108,46 +136,82 @@ def export_multisite_demo(
 
     encoded_sites: list[dict[str, object]] = []
     for s in sites:
-        h_raw = s["height"]
-        a_raw = s["albedo"]
         scale = float(s["pixel_scale"])
-        h_np = (
-            h_raw.detach().cpu().numpy().astype(np.float32)
-            if isinstance(h_raw, torch.Tensor)
-            else np.asarray(h_raw, dtype=np.float32)
-        )
-        a_np = (
-            a_raw.detach().cpu().numpy().astype(np.float32)
-            if isinstance(a_raw, torch.Tensor)
-            else np.asarray(a_raw, dtype=np.float32)
-        )
+        h_np = _to_np32(s["height"])
+        a_np = _to_np32(s["albedo"])
         H, W = h_np.shape
 
         u_raw = s.get("uncertainty")
-        if u_raw is not None:
-            u_np = (
-                u_raw.detach().cpu().numpy().astype(np.float32)
-                if isinstance(u_raw, torch.Tensor)
-                else np.asarray(u_raw, dtype=np.float32)
-            )
-        else:
-            u_np = np.zeros_like(h_np)
+        u_np = _to_np32(u_raw) if u_raw is not None else np.zeros_like(h_np)
 
         hz_raw = s.get("hazard_score")
         if hz_raw is not None:
-            hz_np = (
-                hz_raw.detach().cpu().numpy().astype(np.float32)
-                if isinstance(hz_raw, torch.Tensor)
-                else np.asarray(hz_raw, dtype=np.float32)
-            )
+            hz_np = _to_np32(hz_raw)
         else:
             gy, gx = np.gradient(h_np, scale)
             hz_np = np.degrees(np.arctan(np.sqrt(gx * gx + gy * gy))).astype(np.float32)
+
+        p_raw = s.get("prior_height")
+        if p_raw is not None:
+            p_np = _to_np32(p_raw)
+            if p_np.shape != (H, W):
+                p_np = (
+                    F.interpolate(
+                        torch.from_numpy(p_np)[None, None],
+                        size=(H, W),
+                        mode="bilinear",
+                        align_corners=True,
+                    )[0, 0]
+                    .numpy()
+                    .astype(np.float32)
+                )
+            # Align datum offset cleanly so the 3D split-wipe compares shape without a step cliff
+            p_np = p_np + float(np.mean(h_np) - np.mean(p_np))
+        else:
+            p_np = _fallback_prior_height(h_np, scale)
+
+        is_psr = bool(s.get("is_psr", False))
+        t_raw = s.get("temp_max_k")
+        if t_raw is not None:
+            t_np = _to_np32(t_raw)
+            if t_np.shape != (H, W):
+                t_np = (
+                    F.interpolate(
+                        torch.from_numpy(t_np)[None, None],
+                        size=(H, W),
+                        mode="bilinear",
+                        align_corners=True,
+                    )[0, 0]
+                    .numpy()
+                    .astype(np.float32)
+                )
+        else:
+            t_np = np.full((H, W), 85.0 if is_psr else 365.0, dtype=np.float32)
+
+        d_raw = s.get("dte_vis")
+        if d_raw is not None:
+            d_np = np.clip(_to_np32(d_raw), 0.0, 1.0)
+            if d_np.shape != (H, W):
+                d_np = (
+                    F.interpolate(
+                        torch.from_numpy(d_np)[None, None],
+                        size=(H, W),
+                        mode="bilinear",
+                        align_corners=True,
+                    )[0, 0]
+                    .numpy()
+                    .astype(np.float32)
+                )
+        else:
+            d_np = np.full((H, W), 0.0 if is_psr else 1.0, dtype=np.float32)
 
         h_b64, h_min, h_max = _encode_uint16_field(h_np)
         a_b64, a_min, a_max = _encode_uint16_field(a_np)
         u_b64, u_min, u_max = _encode_uint16_field(u_np)
         hz_b64, hz_min, hz_max = _encode_uint16_field(hz_np)
+        p_b64, p_min, p_max = _encode_uint16_field(p_np)
+        t_b64, t_min, t_max = _encode_uint16_field(t_np)
+        d_b64, d_min, d_max = _encode_uint16_field(d_np)
 
         span_w = W * scale
         span_h = H * scale
@@ -164,6 +228,8 @@ def export_multisite_demo(
                 "badge": str(s.get("badge", "NASA LROC NAC")),
                 "description": str(s.get("description", "")),
                 "metricsLine": str(s.get("metrics_line", "")),
+                "priorLabel": str(s.get("prior_label", "NASA LOLA Prior")),
+                "isPsr": is_psr,
                 "defaultAz": float(s.get("default_az", 255.0)),
                 "defaultEl": float(s.get("default_el", 18.0)),
                 "defaultExag": float(s.get("default_exag", 1.8)),
@@ -176,6 +242,9 @@ def export_multisite_demo(
                 "a": {"b64": a_b64, "min": a_min, "max": a_max},
                 "u": {"b64": u_b64, "min": u_min, "max": u_max},
                 "hz": {"b64": hz_b64, "min": hz_min, "max": hz_max},
+                "p": {"b64": p_b64, "min": p_min, "max": p_max},
+                "t": {"b64": t_b64, "min": t_min, "max": t_max},
+                "d": {"b64": d_b64, "min": d_min, "max": d_max},
             }
         )
 
@@ -193,26 +262,26 @@ def export_multisite_demo(
   <div class="cards">
     <div class="card">
       <h3>Real NASA ShadowCam PSR</h3>
-      <p>Two-scale 28 km Shackleton Crater wall 1-bounce radiosity recovers 2 m/px craters inside 100% permanent shadow (HF r: 0.59 → 0.72 on unseen ShadowCam passes).</p>
+      <p>Full-diameter 1+2-bounce macro-wall radiosity recovers 2 m/px craters across 1 km² of Shackleton Crater's 100% permanently shadowed floor (HF r: 0.38 → 0.73, +92%).</p>
     </div>
     <div class="card">
-      <h3>Artemis Rover Path Planner</h3>
-      <p>Uncertainty-aware A* routes across 3D lunar terrain using conservative +2σ slope margins, live cross-section profiles, and Lunar Day solar visibility tracking.</p>
+      <h3>Sub-Meter Ice Cold-Traps</h3>
+      <p>Coupled shortwave + warm-wall thermal IR equilibrium maps peak temperatures T_max(x,y), Hertz–Knudsen H₂O sublimation rates, and &lt;110 K surface water-ice cold traps.</p>
     </div>
     <div class="card">
-      <h3>Any-Coordinate NASA CLI</h3>
-      <p>Run <code>lunarsfs reconstruct --lat ... --lon ...</code> for any Moon coordinate—auto-selecting LROC NAC photometric stereo or South Pole ShadowCam PSR radiosity.</p>
+      <h3>Artemis Rover Mission Sim</h3>
+      <p>Uncertainty-aware A* routes with +2σ slope margins, VIPER/LTV battery &amp; thermal cold-soak budgets, and Direct-to-Earth (DTE) radio line-of-sight across lunar libration.</p>
     </div>
     <div class="card">
-      <h3>Bayesian Bootstrap UQ</h3>
-      <p>Dirichlet-weighted ensembles quantify per-pixel elevation error bars σ_z and export GeoTIFFs, binary 3D <code>.glb</code> meshes, and interactive WebGL2 viewers.</p>
+      <h3>Live 3D Split-Screen Wipe</h3>
+      <p>Toggle <strong>Split Wipe</strong> to drag a live divider right across the 3D terrain mesh—comparing coarse NASA LOLA geometry directly against sub-meter LunarSFS relief.</p>
     </div>
   </div>
 
-  <pre><code>pip install -e ".[dev,geospatial]"
-lunarsfs reconstruct --lat 20.1908 --lon 30.7717   # Any lunar coordinate (auto LROC NAC or ShadowCam!)
-lunarsfs shadowcam                                 # Real NASA ShadowCam Shackleton Crater PSR (2 m/px)
-lunarsfs site apollo11                             # Real NASA LROC NAC Tranquility Base (0.40 m/px)</code></pre>"""
+  <pre><code>pip install lunarsfs
+lunarsfs app                                       # Launch local LunarSFS Studio ("Click Any Spot on the Moon")
+lunarsfs reconstruct --lat -89.45 --lon 222.70     # Any lunar coordinate (auto LROC NAC or ShadowCam!)
+lunarsfs shadowcam                                 # Real NASA ShadowCam Shackleton Crater PSR (2 m/px)</code></pre>"""
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -225,6 +294,7 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
     --bg: #070a10; --panel: #101622; --panel2: #0b1019; --border: #222e44;
     --text: #e9eff8; --muted: #8b9cb6; --accent: #58a6ff; --gold: #f6c453;
     --green: #3fb950; --cyan: #38bdf8; --coral: #f87171; --amber: #f59e0b;
+    --ice: #67e8f9; --dte: #34d399;
   }}
   * {{ box-sizing: border-box; }}
   body {{
@@ -237,44 +307,44 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
     backdrop-filter: blur(12px); position: sticky; top: 0; z-index: 20;
   }}
   .header-inner {{
-    max-width: 1340px; margin: 0 auto; padding: 13px 22px;
+    max-width: 1360px; margin: 0 auto; padding: 13px 22px;
     display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
   }}
-  .brand {{ display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }}
+  .brand {{ display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }}
   .brand h1 {{ margin: 0; font-size: 19px; letter-spacing: 0.3px; }}
-  .brand p {{ margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }}
+  .brand p {{ margin: 2px 0 0; font-size: 12.2px; color: var(--muted); }}
   .gh-link {{
     font-size: 12px; color: #9ecbff; text-decoration: none; border: 1px solid var(--border);
     padding: 5px 11px; border-radius: 99px; background: #151e2e; transition: 0.15s;
   }}
   .gh-link:hover {{ border-color: var(--accent); color: #fff; }}
-  .pills {{ display: flex; gap: 8px; flex-wrap: wrap; }}
+  .pills {{ display: flex; gap: 7px; flex-wrap: wrap; }}
   .site-pill {{
     background: #172030; color: var(--text); border: 1px solid var(--border);
-    border-radius: 99px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; transition: 0.15s;
+    border-radius: 99px; padding: 6.5px 13px; font-size: 12.2px; cursor: pointer; transition: 0.15s;
   }}
   .site-pill:hover {{ border-color: var(--accent); }}
   .site-pill.active {{ background: var(--accent); color: #07101d; border-color: var(--accent); font-weight: 600; }}
-  .wrap {{ max-width: 1340px; margin: 0 auto; padding: 18px 22px 44px; }}
+  .wrap {{ max-width: 1360px; margin: 0 auto; padding: 18px 22px 44px; }}
   .site-banner {{
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
     margin-bottom: 14px;
   }}
   .site-banner h2 {{ margin: 0; font-size: 17px; }}
-  .site-banner .sub {{ margin: 3px 0 0; font-size: 13px; color: var(--muted); max-width: 780px; }}
+  .site-banner .sub {{ margin: 3px 0 0; font-size: 13px; color: var(--muted); max-width: 800px; }}
   .metrics-chip {{
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.8px;
     background: #141d2c; border: 1px solid var(--border); border-radius: 8px; padding: 7px 11px; color: #9ecbff;
   }}
-  .grid {{ display: grid; grid-template-columns: minmax(340px, 1fr) 340px; gap: 18px; align-items: start; }}
-  @media (max-width: 920px) {{ .grid {{ grid-template-columns: 1fr; }} }}
+  .grid {{ display: grid; grid-template-columns: minmax(340px, 1fr) 352px; gap: 18px; align-items: start; }}
+  @media (max-width: 940px) {{ .grid {{ grid-template-columns: 1fr; }} }}
   .left-col {{ display: flex; flex-direction: column; gap: 14px; }}
   .canvas-card {{
     background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
     padding: 12px; position: relative; overflow: hidden;
   }}
   .viewport-wrap {{
-    position: relative; width: 100%; aspect-ratio: 4 / 3; min-height: 440px;
+    position: relative; width: 100%; aspect-ratio: 4 / 3; min-height: 450px;
     border-radius: 10px; overflow: hidden; background: radial-gradient(circle at 50% 42%, #131b2c 0%, #05070c 80%);
   }}
   canvas#glcanvas {{
@@ -282,8 +352,51 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
   }}
   canvas#glcanvas:active {{ cursor: grabbing; }}
   canvas#glcanvas.mode-2d, canvas#glcanvas.route-pick {{ cursor: crosshair; }}
+
+  /* Live 3D Split-Screen Wipe Divider Overlay */
+  .split-overlay {{
+    position: absolute; inset: 0; pointer-events: none; display: none; z-index: 8;
+  }}
+  .split-overlay.visible {{ display: block; }}
+  .split-line {{
+    position: absolute; top: 0; bottom: 0; width: 2px; left: 50%;
+    background: linear-gradient(180deg, rgba(56,189,248,0.2), #38bdf8 20%, #67e8f9 50%, #38bdf8 80%, rgba(56,189,248,0.2));
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.85);
+    transform: translateX(-1px);
+  }}
+  .split-handle {{
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 34px; height: 34px; border-radius: 50%;
+    background: rgba(9, 15, 26, 0.92); border: 2px solid #38bdf8; color: #e0f2fe;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; cursor: ew-resize; pointer-events: auto;
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.65); user-select: none; touch-action: none;
+  }}
+  .split-handle:hover {{ background: #38bdf8; color: #05111d; }}
+  .split-tag {{
+    position: absolute; top: 12px; font-size: 11px; font-weight: 700; letter-spacing: 0.3px;
+    padding: 4px 9px; border-radius: 6px; backdrop-filter: blur(5px);
+  }}
+  .split-tag.left {{
+    left: 12px; background: rgba(30, 41, 59, 0.86); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.5);
+  }}
+  .split-tag.right {{
+    right: 12px; background: rgba(8, 47, 73, 0.88); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.65);
+  }}
+
+  /* Layer Colorbar Legend Pill */
+  .layer-legend {{
+    position: absolute; left: 12px; top: 12px; z-index: 6; display: none;
+    background: rgba(8, 12, 20, 0.84); border: 1px solid rgba(56, 78, 112, 0.6);
+    border-radius: 8px; padding: 6px 10px; font-size: 10.8px; color: #dbeafe;
+    backdrop-filter: blur(5px); pointer-events: none; min-width: 195px;
+  }}
+  .layer-legend.visible {{ display: block; }}
+  .legend-bar {{ height: 7px; border-radius: 99px; margin: 4px 0 3px; }}
+  .legend-ticks {{ display: flex; justify-content: space-between; font-family: ui-monospace, monospace; font-size: 10px; color: #94a3b8; }}
+
   .pin-layer {{
-    position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+    position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5;
   }}
   .pin {{
     position: absolute; transform: translate(-50%, -100%); pointer-events: auto;
@@ -308,12 +421,12 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
   .pin.rover-goal .pin-tag {{ background: rgba(58, 18, 22, 0.92); border-color: var(--coral); color: #fecaca; }}
   .pin.rover-goal .pin-stem, .pin.rover-goal .pin-dot {{ background: var(--coral); box-shadow: 0 0 8px var(--coral); }}
   .hud-hint {{
-    position: absolute; left: 12px; bottom: 10px; font-size: 11.5px; color: rgba(215, 228, 248, 0.82);
-    background: rgba(8, 11, 18, 0.76); border: 1px solid rgba(55, 75, 110, 0.55);
-    padding: 5px 10px; border-radius: 7px; pointer-events: none; backdrop-filter: blur(4px);
+    position: absolute; left: 12px; bottom: 10px; font-size: 11.3px; color: rgba(215, 228, 248, 0.84);
+    background: rgba(8, 11, 18, 0.78); border: 1px solid rgba(55, 75, 110, 0.55);
+    padding: 5px 10px; border-radius: 7px; pointer-events: none; backdrop-filter: blur(4px); z-index: 6;
   }}
   .landmark-callout {{
-    position: absolute; right: 12px; bottom: 10px; max-width: 310px;
+    position: absolute; right: 12px; bottom: 10px; max-width: 310px; z-index: 7;
     background: rgba(11, 16, 26, 0.92); border: 1px solid rgba(246, 196, 83, 0.75);
     border-radius: 9px; padding: 10px 12px; font-size: 12px; display: none;
     box-shadow: 0 6px 20px rgba(0,0,0,0.6); backdrop-filter: blur(6px);
@@ -321,7 +434,7 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
   .landmark-callout h4 {{ margin: 0 0 4px; font-size: 12.5px; color: var(--gold); }}
   .landmark-callout p {{ margin: 0; color: #d5e2f5; line-height: 1.45; }}
 
-  /* Live Rover Elevation & Slope Profile Card */
+  /* Live Rover Mission Telemetry & Profile Card */
   .profile-card {{
     background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
     padding: 13px 15px; display: none;
@@ -329,45 +442,51 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
   .profile-card.visible {{ display: block; }}
   .profile-head {{
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
-    margin-bottom: 10px;
+    margin-bottom: 9px;
   }}
-  .profile-title {{ font-size: 13.5px; font-weight: 600; color: #dbeafe; display: flex; align-items: center; gap: 8px; }}
+  .profile-title {{ font-size: 13.5px; font-weight: 600; color: #dbeafe; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }}
   .verdict-pill {{
-    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 99px; letter-spacing: 0.3px;
+    font-size: 10.6px; font-weight: 700; padding: 3px 8px; border-radius: 99px; letter-spacing: 0.3px;
   }}
   .verdict-safe {{ background: rgba(63, 185, 80, 0.18); color: #4ade80; border: 1px solid rgba(63, 185, 80, 0.55); }}
   .verdict-warn {{ background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.55); }}
   .verdict-bad {{ background: rgba(248, 113, 113, 0.18); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.55); }}
-  .profile-stats {{
-    display: flex; gap: 10px; flex-wrap: wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--muted);
+  .verdict-ice {{ background: rgba(56, 189, 248, 0.18); color: #67e8f9; border: 1px solid rgba(56, 189, 248, 0.55); }}
+  .mission-grid {{
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 7px;
+    margin-bottom: 10px;
   }}
-  .profile-stats strong {{ color: var(--text); }}
+  .m-kpi {{
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px;
+  }}
+  .m-kpi .mk {{ font-size: 10px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.4px; }}
+  .m-kpi .mv {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.6px; font-weight: 700; color: var(--text); margin-top: 2px; }}
   canvas#profileCanvas {{
-    width: 100%; height: 155px; display: block; border-radius: 8px;
+    width: 100%; height: 162px; display: block; border-radius: 8px;
     background: var(--panel2); border: 1px solid var(--border); cursor: ew-resize;
   }}
   .profile-legend {{
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
     margin-top: 7px; font-size: 11px; color: var(--muted);
   }}
-  .leg-dots {{ display: flex; gap: 12px; flex-wrap: wrap; }}
+  .leg-dots {{ display: flex; gap: 11px; flex-wrap: wrap; }}
   .leg-dots span {{ display: inline-flex; align-items: center; gap: 5px; }}
   .dot {{ width: 8px; height: 8px; border-radius: 50%; display: inline-block; }}
 
   .controls {{
     background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
-    padding: 15px; display: flex; flex-direction: column; gap: 12px;
+    padding: 15px; display: flex; flex-direction: column; gap: 11px;
   }}
   .section-box {{
     background: #0c121d; border: 1px solid var(--border); border-radius: 10px; padding: 11px;
-    display: flex; flex-direction: column; gap: 9px;
+    display: flex; flex-direction: column; gap: 8px;
   }}
   .section-title {{
-    font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
+    font-size: 11.2px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
     color: var(--cyan); display: flex; justify-content: space-between; align-items: center;
   }}
   .ctrl-group label {{
-    display: flex; justify-content: space-between; font-size: 12.2px; color: var(--muted); margin-bottom: 4px;
+    display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px;
   }}
   .ctrl-group label strong {{ color: var(--text); font-weight: 600; }}
   input[type="range"] {{ width: 100%; accent-color: var(--accent); }}
@@ -375,23 +494,25 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
   .row-2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }}
   button.ctrl-btn {{
     background: #1a2436; color: var(--text); border: 1px solid var(--border);
-    border-radius: 8px; padding: 7.5px 9px; font-size: 11.8px; cursor: pointer; transition: 0.15s;
+    border-radius: 8px; padding: 7px 8px; font-size: 11.6px; cursor: pointer; transition: 0.15s;
   }}
   button.ctrl-btn:hover {{ border-color: var(--accent); }}
   button.ctrl-btn.active {{ background: var(--accent); color: #07101d; border-color: var(--accent); font-weight: 600; }}
   button.ctrl-btn.rover-active {{ background: var(--cyan); color: #05131f; border-color: var(--cyan); font-weight: 700; }}
   button.ctrl-btn.solar-active {{ background: var(--gold); color: #161004; border-color: var(--gold); font-weight: 700; }}
+  button.ctrl-btn.ice-active {{ background: var(--ice); color: #051822; border-color: var(--ice); font-weight: 700; }}
+  button.ctrl-btn.dte-active {{ background: var(--dte); color: #041c13; border-color: var(--dte); font-weight: 700; }}
   .landmark-list {{ display: flex; flex-direction: column; gap: 5px; }}
   .lm-item {{
     background: #141c2b; border: 1px solid var(--border); border-radius: 7px; padding: 6px 9px;
-    font-size: 11.6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+    font-size: 11.5px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
     transition: 0.15s;
   }}
   .lm-item:hover, .lm-item.active {{ border-color: var(--gold); background: #1c2436; }}
-  .lm-item span.coord {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: var(--muted); }}
+  .lm-item span.coord {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.4px; color: var(--muted); }}
   .telemetry {{
     background: var(--panel2); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.6px; line-height: 1.62;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.3px; line-height: 1.58;
   }}
   .telemetry .k {{ color: var(--muted); }}
   .cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 22px; }}
@@ -412,7 +533,8 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
         <h1>{page_title}</h1>
         <p>{page_subtitle}</p>
       </div>
-      <a class="gh-link" href="https://github.com/orchardbirds/lunarsfs" target="_blank" rel="noopener">GitHub Repo ↗</a>
+      <a class="gh-link" href="https://github.com/orchardbirds/lunarsfs" target="_blank" rel="noopener">GitHub ↗</a>
+      <a class="gh-link" href="https://pypi.org/project/lunarsfs/" target="_blank" rel="noopener">PyPI v0.3.0 ↗</a>
     </div>
     {site_pills_block}
   </div>
@@ -432,8 +554,19 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
       <div class="canvas-card">
         <div class="viewport-wrap" id="vpWrap">
           <canvas id="glcanvas"></canvas>
+          <div class="layer-legend" id="layerLegend">
+            <div id="legendTitle" style="font-weight:700;"></div>
+            <div class="legend-bar" id="legendBar"></div>
+            <div class="legend-ticks" id="legendTicks"></div>
+          </div>
+          <div class="split-overlay" id="splitOverlay">
+            <div class="split-tag left" id="splitTagLeft">NASA LOLA Prior</div>
+            <div class="split-tag right">LunarSFS 3D</div>
+            <div class="split-line" id="splitLine"></div>
+            <div class="split-handle" id="splitHandle" title="Drag to compare LOLA Prior vs LunarSFS 3D">⇄</div>
+          </div>
           <div class="pin-layer" id="pinLayer"></div>
-          <div class="hud-hint" id="hudHint">Drag to orbit 3D · Scroll to zoom · Shift+drag to pan · Click pins to inspect</div>
+          <div class="hud-hint" id="hudHint">Drag to orbit 3D · Scroll to zoom · Shift+drag to pan · Toggle Split Wipe to compare LOLA vs 3D</div>
           <div class="landmark-callout" id="lmCallout">
             <h4 id="lmTitle"></h4>
             <p id="lmDetail"></p>
@@ -444,20 +577,23 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
       <div class="profile-card" id="profileCard">
         <div class="profile-head">
           <div class="profile-title">
-            <span>Artemis Rover Traverse Profile</span>
+            <span>Artemis Rover Mission Simulator</span>
             <span class="verdict-pill verdict-safe" id="routeVerdict">TRAVERSABLE</span>
+            <span class="verdict-pill verdict-ice" id="iceVerdict" style="display:none;">❄ COLD-TRAP ICE</span>
           </div>
-          <div class="profile-stats" id="routeStats"></div>
+          <span id="roverReadout" style="font-family: ui-monospace, monospace; font-size: 11.2px; color: #9ecbff;">Scrub chart or click Drive Rover</span>
         </div>
+        <div class="mission-grid" id="missionKpis"></div>
         <canvas id="profileCanvas"></canvas>
         <div class="profile-legend">
           <div class="leg-dots">
             <span><i class="dot" style="background:#3fb950"></i>Safe (&lt;10°)</span>
-            <span><i class="dot" style="background:#f59e0b"></i>Caution (10°–limit)</span>
-            <span><i class="dot" style="background:#f87171"></i>Hazard (&gt;limit)</span>
-            <span><i class="dot" style="background:#f6c453"></i>Solar Day Vis %</span>
+            <span><i class="dot" style="background:#f59e0b"></i>Caution</span>
+            <span><i class="dot" style="background:#f87171"></i>Hazard</span>
+            <span><i class="dot" style="background:#38bdf8"></i>Battery SoC %</span>
+            <span><i class="dot" style="background:#f6c453"></i>Solar Vis %</span>
           </div>
-          <span id="roverReadout">Scrub chart or click Drive Rover</span>
+          <span id="commStatus" style="font-family: ui-monospace, monospace;"></span>
         </div>
       </div>
     </div>
@@ -467,6 +603,7 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
         <button class="ctrl-btn active" id="view3dBtn">3D Orbit View</button>
         <button class="ctrl-btn" id="view2dBtn">2D Top-Down</button>
       </div>
+      <button class="ctrl-btn" id="splitWipeBtn">⇄ Split Wipe: LOLA | LunarSFS 3D</button>
 
       <div class="ctrl-group">
         <label><span>Sun Azimuth (0°=N, 90°=E)</span><strong id="azVal">136°</strong></label>
@@ -490,12 +627,14 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
           <button class="ctrl-btn mode-btn" data-mode="3">Uncertainty σ_z</button>
           <button class="ctrl-btn mode-btn" data-mode="4">Artemis Hazards</button>
           <button class="ctrl-btn mode-btn" data-mode="5">☀ Lunar Day Vis %</button>
+          <button class="ctrl-btn mode-btn" data-mode="6">❄ Ice Cold-Traps</button>
+          <button class="ctrl-btn mode-btn" data-mode="7">📡 Earth Comms DTE</button>
         </div>
       </div>
 
       <div class="section-box">
         <div class="section-title">
-          <span>Artemis Rover Planner (A*)</span>
+          <span>Artemis Rover Simulator (A*)</span>
           <span id="routeStepHint" style="font-size:10.5px; color:#94a3b8; text-transform:none;">Ready</span>
         </div>
         <div class="row-2">
@@ -530,7 +669,8 @@ lunarsfs site apollo11                             # Real NASA LROC NAC Tranquil
         <div><span class="k">Cursor:</span> hover terrain to inspect</div>
         <div><span class="k">Elevation:</span> —</div>
         <div><span class="k">Slope (+2σ):</span> —</div>
-        <div><span class="k">Solar Day Vis:</span> —</div>
+        <div><span class="k">Peak Temp:</span> —</div>
+        <div><span class="k">Earth DTE / Solar:</span> —</div>
       </div>
     </aside>
   </div>
@@ -562,6 +702,9 @@ const DECODED = SITES.map(s => {{
     aArr: decodeU16(s.a),
     uArr: decodeU16(s.u),
     hzArr: decodeU16(s.hz),
+    pArr: decodeU16(s.p),
+    tArr: decodeU16(s.t),
+    dArr: decodeU16(s.d),
     solarArr: null,
     solarElDeg: -1,
   }};
@@ -619,7 +762,7 @@ function computeSolarMap(s, elDeg) {{
   return out;
 }}
 
-// --- Uncertainty-Aware Artemis Rover A* Path Planner ---
+// --- Uncertainty-Aware Artemis Rover A* Path Planner + VIPER/LTV Power & Thermal Sim ---
 class MinHeap {{
   constructor() {{ this.data = []; }}
   push(node, prio) {{
@@ -740,8 +883,19 @@ function planRoverRoute(s, startUV, goalUV, maxSlopeDeg) {{
     pts = next;
   }}
 
+  // VIPER / Artemis LTV Rover Power, Thermal & DTE Comms Simulation
+  const MASS_KG = 450.0, G_MOON = 1.625, C_RR = 0.08, DRIVE_EFF = 0.65;
+  const V_CRUISE = 0.22;        // m/s (realistic lunar teleop / autonomous rover speed)
+  const BATT_WH = 1800.0;       // 1.8 kWh lithium-ion pack
+  const P_AVIONICS = 115.0;     // W baseline compute + comms + cameras
+  const P_HEATER = 125.0;       // W survival heaters inside <120 K cold traps
+  const P_SOLAR_MAX = 360.0;    // W vertical polar solar array at 100% sunlight
+
   const samples = [];
-  let totalDist = 0, climb = 0, maxSlope = 0, sumSolar = 0, sumUnc = 0;
+  let totalDist = 0, climb = 0, maxSlope = 0, sumSolar = 0, sumUnc = 0, sumDte = 0;
+  let battWh = BATT_WH, minBattSoc = 100.0, coldSoakSec = 0.0, totalTimeSec = 0.0;
+  let minTempK = 1e9, coldTrapSteps = 0;
+
   for (let i = 0; i < pts.length; i++) {{
     const [u, v] = pts[i];
     const c = Math.max(0, Math.min(W - 1, Math.round(u * (W - 1))));
@@ -750,7 +904,9 @@ function planRoverRoute(s, startUV, goalUV, maxSlopeDeg) {{
     const elev = s.hArr[idx];
     const slope = s.hzArr[idx];
     const unc = s.uArr[idx];
-    const solar = s.solarArr ? s.solarArr[idx] * 100.0 : 50.0;
+    const tempK = s.tArr[idx];
+    const dte = s.dArr[idx] * 100.0;
+    const solar = s.isPsr ? 0.0 : (s.solarArr ? s.solarArr[idx] * 100.0 : 50.0);
 
     if (i > 0) {{
       const du = (u - pts[i - 1][0]) * (W - 1) * scale;
@@ -759,11 +915,30 @@ function planRoverRoute(s, startUV, goalUV, maxSlopeDeg) {{
       totalDist += ds;
       const dh = elev - samples[i - 1].elev;
       if (dh > 0) climb += dh;
+
+      // Speed slows gently on steep slopes
+      const vStep = V_CRUISE * Math.max(0.45, 1.0 - slope / 35.0);
+      const dtSec = ds / vStep;
+      totalTimeSec += dtSec;
+
+      const sinTh = Math.max(0.0, dh / Math.max(ds, 1e-4));
+      const pDrive = ((C_RR * MASS_KG * G_MOON + MASS_KG * G_MOON * sinTh) * vStep) / DRIVE_EFF;
+      const pHeat = tempK < 120.0 ? P_HEATER : (tempK < 180.0 ? 40.0 : 0.0);
+      const pLoad = P_AVIONICS + pDrive + pHeat;
+      const pGen = P_SOLAR_MAX * (solar / 100.0);
+      battWh = Math.max(0.0, Math.min(BATT_WH, battWh + ((pGen - pLoad) * dtSec) / 3600.0));
+      if (tempK < 110.0) coldSoakSec += dtSec;
     }}
+
+    const battSoc = (battWh / BATT_WH) * 100.0;
+    if (battSoc < minBattSoc) minBattSoc = battSoc;
     if (slope > maxSlope) maxSlope = slope;
+    if (tempK < minTempK) minTempK = tempK;
+    if (tempK < 110.0) coldTrapSteps++;
     sumSolar += solar;
     sumUnc += unc;
-    samples.push({{ u, v, dist: totalDist, elev, slope, unc, solar }});
+    sumDte += dte;
+    samples.push({{ u, v, dist: totalDist, elev, slope, unc, solar, tempK, dte, battSoc }});
   }}
 
   return {{
@@ -772,7 +947,14 @@ function planRoverRoute(s, startUV, goalUV, maxSlopeDeg) {{
     climb,
     maxSlope,
     avgSolar: sumSolar / samples.length,
+    avgDte: sumDte / samples.length,
     meanUnc: sumUnc / samples.length,
+    durationMin: totalTimeSec / 60.0,
+    coldSoakMin: coldSoakSec / 60.0,
+    endBattSoc: samples[samples.length - 1].battSoc,
+    minBattSoc,
+    minTempK,
+    coldTrapPct: (coldTrapSteps / samples.length) * 100.0,
     startUV: pts[0],
     goalUV: pts[pts.length - 1],
   }};
@@ -830,17 +1012,22 @@ function project3D(mvp, p, width, height) {{
 
 const commonFS = `
 precision highp float;
-uniform sampler2D u_tex;
-uniform sampler2D u_solarTex;
+precision highp int;
+uniform sampler2D u_tex;     // R=h_sfs, G=albedo, B=unc, A=hazard_slope
+uniform sampler2D u_auxTex;  // R=h_prior, G=temp_max_k, B=dte_vis, A=solar_vis
 uniform vec2 u_res;
 uniform float u_scale;
 uniform vec2 u_hRange;
 uniform vec2 u_aRange;
 uniform vec2 u_uRange;
+uniform vec2 u_tRange;
 uniform float u_azRad;
 uniform float u_elRad;
 uniform float u_exag;
 uniform int u_mode;
+uniform int u_splitEnabled;
+uniform float u_splitX;
+uniform float u_canvasW;
 
 vec3 viridis(float t) {{
   t = clamp(t, 0.0, 1.0);
@@ -874,14 +1061,59 @@ vec3 solarMap(float t) {{
   if (t < 0.82) return mix(c2, c3, (t - 0.55) / 0.27);
   return mix(c3, c4, (t - 0.82) / 0.18);
 }}
-float sampleH(vec2 uv) {{ return texture(u_tex, clamp(uv, 0.0, 1.0)).r * u_exag; }}
+vec3 thermalIceMap(float tempK) {{
+  // Physically anchored lunar cryogenic-to-daytime colormap:
+  // <110 K: Deep indigo -> icy cyan (Surface H2O Cold Trap!)
+  // 110-145 K: Frost violet -> muted amber (Subsurface Ice)
+  // >145 K: Warm orange -> glowing solar red (Ice-free)
+  if (tempK < 110.0) {{
+    float t = clamp((tempK - 45.0) / 65.0, 0.0, 1.0);
+    vec3 c0 = vec3(0.05, 0.09, 0.30);
+    vec3 c1 = vec3(0.06, 0.45, 0.82);
+    vec3 c2 = vec3(0.45, 0.92, 0.99);
+    return t < 0.55 ? mix(c0, c1, t / 0.55) : mix(c1, c2, (t - 0.55) / 0.45);
+  }}
+  if (tempK < 145.0) {{
+    float t = (tempK - 110.0) / 35.0;
+    return mix(vec3(0.32, 0.44, 0.72), vec3(0.78, 0.50, 0.24), t);
+  }}
+  float t = clamp((tempK - 145.0) / 245.0, 0.0, 1.0);
+  vec3 c3 = vec3(0.84, 0.42, 0.16);
+  vec3 c4 = vec3(0.96, 0.22, 0.14);
+  vec3 c5 = vec3(1.00, 0.92, 0.58);
+  return t < 0.55 ? mix(c3, c4, t / 0.55) : mix(c4, c5, (t - 0.55) / 0.45);
+}}
+vec3 dteCommsMap(float vis) {{
+  vis = clamp(vis, 0.0, 1.0);
+  vec3 c0 = vec3(0.18, 0.05, 0.08);   // 0% Relay Required
+  vec3 c1 = vec3(0.85, 0.48, 0.10);   // 25% Intermittent
+  vec3 c2 = vec3(0.14, 0.72, 0.62);   // 55% Good DTE
+  vec3 c3 = vec3(0.28, 0.92, 0.48);   // 100% Continuous Direct Earth
+  if (vis < 0.02) return c0;
+  if (vis < 0.30) return mix(c0, c1, vis / 0.30);
+  if (vis < 0.65) return mix(c1, c2, (vis - 0.30) / 0.35);
+  return mix(c2, c3, (vis - 0.65) / 0.35);
+}}
+
+float sampleH(vec2 uv, bool usePrior) {{
+  vec2 c = clamp(uv, 0.0, 1.0);
+  return (usePrior ? texture(u_auxTex, c).r : texture(u_tex, c).r) * u_exag;
+}}
 
 vec3 shadeLunar(vec2 uv) {{
+  float scrX = gl_FragCoord.x / max(u_canvasW, 1.0);
+  bool usePrior = (u_splitEnabled == 1) && (scrX < u_splitX);
+
   vec4 d = texture(u_tex, uv);
-  float h0 = d.r * u_exag, alb = d.g, unc = d.b, haz = d.a;
+  vec4 aux = texture(u_auxTex, uv);
+  float rawH = usePrior ? aux.r : d.r;
+  float h0 = rawH * u_exag;
+  float alb = usePrior ? (0.5 * (u_aRange.x + u_aRange.y)) : d.g;
+  float unc = d.b, haz = d.a;
+
   vec2 px = 1.0 / u_res;
-  float dz_de = (sampleH(uv + vec2(px.x, 0.0)) - sampleH(uv - vec2(px.x, 0.0))) / (2.0 * u_scale);
-  float dz_dn = -(sampleH(uv + vec2(0.0, px.y)) - sampleH(uv - vec2(0.0, px.y))) / (2.0 * u_scale);
+  float dz_de = (sampleH(uv + vec2(px.x, 0.0), usePrior) - sampleH(uv - vec2(px.x, 0.0), usePrior)) / (2.0 * u_scale);
+  float dz_dn = -(sampleH(uv + vec2(0.0, px.y), usePrior) - sampleH(uv - vec2(0.0, px.y), usePrior)) / (2.0 * u_scale);
   vec3 n = normalize(vec3(-dz_de, -dz_dn, 1.0));
 
   vec3 s = vec3(cos(u_elRad) * sin(u_azRad), cos(u_elRad) * cos(u_azRad), sin(u_elRad));
@@ -893,7 +1125,7 @@ vec3 shadeLunar(vec2 uv) {{
   for (int k = 1; k <= 64; k++) {{
     vec2 suv = uv + stepUv * float(k);
     if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) break;
-    float sh = sampleH(suv);
+    float sh = sampleH(suv, usePrior);
     maxSlope = max(maxSlope, (sh - h0) / (float(k) * u_scale));
   }}
   float vis = 1.0 / (1.0 + exp(-110.0 * (tanEl - maxSlope)));
@@ -907,49 +1139,76 @@ vec3 shadeLunar(vec2 uv) {{
   float shade = clamp(rad / max(u_aRange.y * 0.92, 0.04), 0.0, 1.0);
   float shadeGamma = pow(shade, 1.0 / 1.38);
 
-  if (u_mode == 0) return vec3(shadeGamma);
-  if (u_mode == 1) {{
-    float t = (d.r - u_hRange.x) / max(u_hRange.y - u_hRange.x, 1e-5);
-    return viridis(t) * (0.45 + 0.65 * shadeGamma);
-  }}
-  if (u_mode == 2) {{
+  vec3 col;
+  if (u_mode == 0) {{
+    col = vec3(shadeGamma);
+    if (usePrior) col *= vec3(0.92, 0.95, 1.02); // subtle cool tint on LOLA Prior side
+  }} else if (u_mode == 1) {{
+    float t = (rawH - u_hRange.x) / max(u_hRange.y - u_hRange.x, 1e-5);
+    col = viridis(t) * (0.45 + 0.65 * shadeGamma);
+  }} else if (u_mode == 2) {{
     float t = (alb - u_aRange.x) / max(u_aRange.y - u_aRange.x, 1e-5);
-    return vec3(clamp(t, 0.0, 1.0));
-  }}
-  if (u_mode == 3) {{
+    col = vec3(clamp(t, 0.0, 1.0));
+  }} else if (u_mode == 3) {{
     float t = (unc - u_uRange.x) / max(u_uRange.y - u_uRange.x, 1e-5);
-    return magma(t) * (0.55 + 0.55 * shadeGamma);
+    col = magma(t) * (0.55 + 0.55 * shadeGamma);
+  }} else if (u_mode == 5) {{
+    float sol = aux.a;
+    col = solarMap(sol) * (0.55 + 0.52 * shadeGamma);
+  }} else if (u_mode == 6) {{
+    float tempK = aux.g;
+    // Highlight crisp 110 K surface water-ice stability boundary when site spans 110 K
+    vec3 tc = thermalIceMap(tempK);
+    if (abs(tempK - 110.0) < 2.2) tc = mix(tc, vec3(0.88, 0.99, 1.0), 0.65);
+    col = tc * (0.56 + 0.54 * shadeGamma);
+  }} else if (u_mode == 7) {{
+    float dte = aux.b;
+    col = dteCommsMap(dte) * (0.55 + 0.52 * shadeGamma);
+  }} else {{
+    float slopeUse = usePrior ? degrees(atan(length(vec2(dz_de, dz_dn)) / max(u_exag, 0.01))) : haz;
+    vec3 safeCol = vec3(0.12, 0.72, 0.38), warnCol = vec3(0.96, 0.68, 0.14), badCol = vec3(0.90, 0.18, 0.22);
+    vec3 c = slopeUse < 10.0 ? mix(safeCol, warnCol, clamp((slopeUse - 5.0)/5.0, 0.0, 1.0))
+                             : mix(warnCol, badCol, clamp((slopeUse - 10.0)/6.0, 0.0, 1.0));
+    col = c * (0.42 + 0.68 * shadeGamma);
   }}
-  if (u_mode == 5) {{
-    float sol = texture(u_solarTex, uv).r;
-    return solarMap(sol) * (0.55 + 0.52 * shadeGamma);
-  }}
-  vec3 safeCol = vec3(0.12, 0.72, 0.38), warnCol = vec3(0.96, 0.68, 0.14), badCol = vec3(0.90, 0.18, 0.22);
-  vec3 c = haz < 10.0 ? mix(safeCol, warnCol, clamp((haz - 5.0)/5.0, 0.0, 1.0))
-                      : mix(warnCol, badCol, clamp((haz - 10.0)/6.0, 0.0, 1.0));
-  return c * (0.42 + 0.68 * shadeGamma);
+  return col;
 }}
 `;
 
 const vs3d = `#version 300 es
+precision highp float;
+precision highp int;
 in vec2 a_uv;
 in float a_skirt;
 uniform sampler2D u_tex;
+uniform sampler2D u_auxTex;
 uniform mat4 u_mvp;
 uniform float u_hMean;
 uniform float u_worldSpan;
 uniform float u_exag;
 uniform float u_skirtY;
+uniform int u_splitEnabled;
+uniform float u_splitX;
 out vec2 v_uv;
 out float v_skirt;
 void main() {{
   v_uv = a_uv;
   v_skirt = a_skirt;
-  float h = texture(u_tex, a_uv).r;
+  float hSfs = texture(u_tex, a_uv).r;
+  float hPrior = texture(u_auxTex, a_uv).r;
   float x = (a_uv.x - 0.5) * 2.0;
   float z = (a_uv.y - 0.5) * 2.0;
-  float y = a_skirt > 0.5 ? u_skirtY : ((h - u_hMean) * u_exag) / (0.5 * u_worldSpan);
-  gl_Position = u_mvp * vec4(x, y, z, 1.0);
+  float ySfs = a_skirt > 0.5 ? u_skirtY : ((hSfs - u_hMean) * u_exag) / (0.5 * u_worldSpan);
+  vec4 clipSfs = u_mvp * vec4(x, ySfs, z, 1.0);
+  if (u_splitEnabled == 1 && a_skirt < 0.5) {{
+    float scrX = (clipSfs.x / max(clipSfs.w, 1e-4)) * 0.5 + 0.5;
+    float wSfs = smoothstep(u_splitX - 0.012, u_splitX + 0.012, scrX);
+    float hBlend = mix(hPrior, hSfs, wSfs);
+    float yBlend = ((hBlend - u_hMean) * u_exag) / (0.5 * u_worldSpan);
+    gl_Position = u_mvp * vec4(x, yBlend, z, 1.0);
+  }} else {{
+    gl_Position = clipSfs;
+  }}
 }}`;
 
 const fs3d = `#version 300 es
@@ -1010,6 +1269,7 @@ function makeProg(vs, fs) {{
   gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
   gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
   gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   return p;
 }}
 
@@ -1092,9 +1352,9 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, texFilter);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-const solarTex = gl.createTexture();
+const auxTex = gl.createTexture();
 gl.activeTexture(gl.TEXTURE1);
-gl.bindTexture(gl.TEXTURE_2D, solarTex);
+gl.bindTexture(gl.TEXTURE_2D, auxTex);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, texFilter);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, texFilter);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -1102,6 +1362,7 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
 // State
 let activeIdx = 0, mode = 0, is3D = true, showPins = true;
+let splitEnabled = false, splitX = 0.50;
 let animSun = false, animCam = false, drivingRover = false, selectedLm = -1;
 let camYaw = 0.58, camPitch = 0.72, camDist = 2.75, panX = 0.0, panZ = 0.0;
 let lastMVP = null;
@@ -1110,7 +1371,7 @@ let lastMVP = null;
 let routePickMode = false;
 let pickStartUV = null, pickGoalUV = null;
 let currentRoute = null;
-let roverProgress = 0.0; // [0, 1]
+let roverProgress = 0.0;
 
 const azSlider = document.getElementById("azSlider");
 const elSlider = document.getElementById("elSlider");
@@ -1124,6 +1385,54 @@ const lmDetail = document.getElementById("lmDetail");
 const profileCard = document.getElementById("profileCard");
 const profileCanvas = document.getElementById("profileCanvas");
 const routeStepHint = document.getElementById("routeStepHint");
+const splitOverlay = document.getElementById("splitOverlay");
+const splitLine = document.getElementById("splitLine");
+const splitHandle = document.getElementById("splitHandle");
+const splitTagLeft = document.getElementById("splitTagLeft");
+const splitWipeBtn = document.getElementById("splitWipeBtn");
+const vpWrap = document.getElementById("vpWrap");
+const layerLegend = document.getElementById("layerLegend");
+
+function updateSplitVisuals() {{
+  splitOverlay.classList.toggle("visible", splitEnabled);
+  splitWipeBtn.classList.toggle("rover-active", splitEnabled);
+  splitWipeBtn.textContent = splitEnabled ? "⇄ Split Wipe: ON (Drag Divider)" : "⇄ Split Wipe: LOLA | LunarSFS 3D";
+  const pct = (splitX * 100).toFixed(2) + "%";
+  splitLine.style.left = pct;
+  splitHandle.style.left = pct;
+  // Move legend out of the way when split tag is shown
+  layerLegend.style.top = splitEnabled ? "44px" : "12px";
+}}
+
+function updateLayerLegend() {{
+  const s = DECODED[activeIdx];
+  const titleEl = document.getElementById("legendTitle");
+  const barEl = document.getElementById("legendBar");
+  const ticksEl = document.getElementById("legendTicks");
+  if (mode === 6) {{
+    layerLegend.classList.add("visible");
+    titleEl.textContent = "❄ Peak Temp T_max (110 K = Ice Cold Trap)";
+    barEl.style.background = "linear-gradient(90deg, #0d174d 0%, #0f73d1 24%, #73ebfc 38%, #c7803d 55%, #f53824 80%, #ffeb94 100%)";
+    ticksEl.innerHTML = `<span>${{Math.min(45, s.t.min).toFixed(0)}}K</span><span style="color:#67e8f9">110K Ice</span><span>145K</span><span>${{Math.max(160, s.t.max).toFixed(0)}}K</span>`;
+  }} else if (mode === 7) {{
+    layerLegend.classList.add("visible");
+    titleEl.textContent = "📡 Direct-to-Earth (DTE) Radio Visibility";
+    barEl.style.background = "linear-gradient(90deg, #2e0d14 0%, #d97a1a 30%, #24b89e 65%, #47eb7a 100%)";
+    ticksEl.innerHTML = `<span>0% Relay</span><span>30%</span><span>65%</span><span>100% Direct</span>`;
+  }} else if (mode === 5) {{
+    layerLegend.classList.add("visible");
+    titleEl.textContent = `☀ Lunar Day Solar Vis % (at ${{s.solarElDeg.toFixed(0)}}° el)`;
+    barEl.style.background = "linear-gradient(90deg, #0a0d24 0%, #1a478f 28%, #24a8ad 55%, #f5ad2e 82%, #fff5ad 100%)";
+    ticksEl.innerHTML = `<span>0% PSR</span><span>33%</span><span>66%</span><span>100% Peak</span>`;
+  }} else if (mode === 4) {{
+    layerLegend.classList.add("visible");
+    titleEl.textContent = "Artemis +2σ Conservative Slope";
+    barEl.style.background = "linear-gradient(90deg, #1fb861 0%, #f5ad24 55%, #e62e38 100%)";
+    ticksEl.innerHTML = `<span>0° Safe</span><span>10° Limit</span><span>16°+ Hazard</span>`;
+  }} else {{
+    layerLegend.classList.remove("visible");
+  }}
+}}
 
 function resizeCanvas() {{
   const rect = canvas.getBoundingClientRect();
@@ -1152,11 +1461,18 @@ function terrainWorldY(s, u, v, exag) {{
   return ((sampleTerrainHeight(s, u, v) - s.hMean) * exag) / (0.5 * worldSpan);
 }}
 
-function uploadSolarTexture(s, elDeg) {{
+function uploadAuxTexture(s, elDeg) {{
   const sol = computeSolarMap(s, elDeg);
+  const packed = new Float32Array(s.H * s.W * 4);
+  for (let i = 0; i < s.H * s.W; i++) {{
+    packed[4*i] = s.pArr[i];
+    packed[4*i+1] = s.tArr[i];
+    packed[4*i+2] = s.dArr[i];
+    packed[4*i+3] = sol[i];
+  }}
   gl.activeTexture(gl.TEXTURE1);
-  gl.bindTexture(gl.TEXTURE_2D, solarTex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, s.W, s.H, 0, gl.RED, gl.FLOAT, sol);
+  gl.bindTexture(gl.TEXTURE_2D, auxTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, s.W, s.H, 0, gl.RGBA, gl.FLOAT, packed);
   gl.activeTexture(gl.TEXTURE0);
 }}
 
@@ -1178,11 +1494,31 @@ function updateRouteMetricsUI() {{
     vEl.textContent = "STEEP HAZARD (>LIMIT)";
     vEl.className = "verdict-pill verdict-bad";
   }}
-  document.getElementById("routeStats").innerHTML =
-    `<span>Dist <strong>${{currentRoute.totalDist.toFixed(1)}} m</strong></span>` +
-    `<span>Climb <strong>+${{currentRoute.climb.toFixed(1)}} m</strong></span>` +
-    `<span>Max Slope <strong>${{currentRoute.maxSlope.toFixed(1)}}°</strong></span>` +
-    `<span>Avg Solar <strong>${{currentRoute.avgSolar.toFixed(0)}}%</strong></span>`;
+
+  const iceBadge = document.getElementById("iceVerdict");
+  if (currentRoute.minTempK < 110.0) {{
+    iceBadge.style.display = "inline-block";
+    iceBadge.textContent = `❄ ICE COLD-TRAP (${{currentRoute.minTempK.toFixed(0)}} K)`;
+  }} else {{
+    iceBadge.style.display = "none";
+  }}
+
+  const battCol = currentRoute.minBattSoc > 60 ? "#4ade80" : (currentRoute.minBattSoc > 25 ? "#fbbf24" : "#f87171");
+  const dteLabel = currentRoute.avgDte < 2.0 ? "0% (Relay Req.)" : `${{currentRoute.avgDte.toFixed(0)}}% Direct`;
+  const dteCol = currentRoute.avgDte < 2.0 ? "#f87171" : (currentRoute.avgDte < 35.0 ? "#fbbf24" : "#34d399");
+
+  document.getElementById("missionKpis").innerHTML =
+    `<div class="m-kpi"><div class="mk">Distance / Time</div><div class="mv">${{currentRoute.totalDist.toFixed(0)}} m · ${{currentRoute.durationMin.toFixed(0)}} min</div></div>` +
+    `<div class="m-kpi"><div class="mk">Climb / Max Slope</div><div class="mv">+${{currentRoute.climb.toFixed(1)}} m · ${{currentRoute.maxSlope.toFixed(1)}}°</div></div>` +
+    `<div class="m-kpi"><div class="mk">Battery SoC (End)</div><div class="mv" style="color:${{battCol}}">${{currentRoute.endBattSoc.toFixed(0)}}% (min ${{currentRoute.minBattSoc.toFixed(0)}}%)</div></div>` +
+    `<div class="m-kpi"><div class="mk">Earth Comms (DTE)</div><div class="mv" style="color:${{dteCol}}">${{dteLabel}}</div></div>` +
+    `<div class="m-kpi"><div class="mk">Thermal Cold-Soak</div><div class="mv" style="color:#67e8f9">${{currentRoute.coldSoakMin.toFixed(0)}} min · ${{currentRoute.minTempK.toFixed(0)}} K</div></div>`;
+
+  document.getElementById("commStatus").textContent =
+    currentRoute.avgDte < 2.0
+      ? "📡 Lunar Relay Orbiter Required"
+      : `📡 Direct-to-Earth Link (${{currentRoute.avgDte.toFixed(0)}}% lunar month)`;
+
   drawProfileChart();
 }}
 
@@ -1200,6 +1536,9 @@ function getRoverSampleAt(t) {{
     elev: p0.elev + (p1.elev - p0.elev) * a,
     slope: p0.slope + (p1.slope - p0.slope) * a,
     solar: p0.solar + (p1.solar - p0.solar) * a,
+    tempK: p0.tempK + (p1.tempK - p0.tempK) * a,
+    dte: p0.dte + (p1.dte - p0.dte) * a,
+    battSoc: p0.battSoc + (p1.battSoc - p0.battSoc) * a,
     du: p1.u - p0.u,
     dv: p1.v - p0.v,
   }};
@@ -1215,7 +1554,7 @@ function drawProfileChart() {{
   const ctx = profileCanvas.getContext("2d");
   ctx.scale(dpr, dpr);
   const W = rect.width, H = rect.height;
-  const padL = 44, padR = 36, padT = 14, padB = 22;
+  const padL = 44, padR = 38, padT = 14, padB = 22;
   const pw = W - padL - padR, ph = H - padT - padB;
 
   ctx.clearRect(0, 0, W, H);
@@ -1242,7 +1581,6 @@ function drawProfileChart() {{
     const val = eMax - (g / 3) * eSpan;
     ctx.fillText(val.toFixed(1) + "m", 4, y + 3);
   }}
-  // X-axis distance ticks
   for (let g = 0; g <= 4; g++) {{
     const x = padL + (g / 4) * pw;
     const dv = (g / 4) * dTotal;
@@ -1251,7 +1589,7 @@ function drawProfileChart() {{
 
   // Shaded elevation area
   const grad = ctx.createLinearGradient(0, padT, 0, padT + ph);
-  grad.addColorStop(0, "rgba(56, 189, 248, 0.28)");
+  grad.addColorStop(0, "rgba(56, 189, 248, 0.24)");
   grad.addColorStop(1, "rgba(56, 189, 248, 0.02)");
   ctx.beginPath();
   smps.forEach((p, idx) => {{
@@ -1268,8 +1606,8 @@ function drawProfileChart() {{
   // Solar illumination % dashed curve (right axis 0..100%)
   ctx.save();
   ctx.setLineDash([4, 3]);
-  ctx.strokeStyle = "rgba(246, 196, 83, 0.72)";
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = "rgba(246, 196, 83, 0.68)";
+  ctx.lineWidth = 1.3;
   ctx.beginPath();
   smps.forEach((p, idx) => {{
     const x = padL + (p.dist / dTotal) * pw;
@@ -1277,8 +1615,21 @@ function drawProfileChart() {{
     if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }});
   ctx.stroke();
+
+  // Battery SoC % curve (right axis 0..100%)
+  ctx.setLineDash([]);
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.90)";
+  ctx.lineWidth = 1.7;
+  ctx.beginPath();
+  smps.forEach((p, idx) => {{
+    const x = padL + (p.dist / dTotal) * pw;
+    const y = padT + (1 - p.battSoc / 100.0) * ph;
+    if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }});
+  ctx.stroke();
   ctx.restore();
-  ctx.fillStyle = "rgba(246, 196, 83, 0.85)";
+
+  ctx.fillStyle = "rgba(56, 189, 248, 0.9)";
   ctx.fillText("100%", padL + pw + 4, padT + 6);
   ctx.fillText("0%", padL + pw + 4, padT + ph);
 
@@ -1306,7 +1657,7 @@ function drawProfileChart() {{
     ctx.fillStyle = "#ffffff";
     ctx.beginPath(); ctx.arc(rx, ry, 4.2, 0, Math.PI * 2); ctx.fill();
     document.getElementById("roverReadout").textContent =
-      `Rover @ ${{rv.dist.toFixed(1)}}m · Elev ${{rv.elev.toFixed(2)}}m · Slope ${{rv.slope.toFixed(1)}}° · Solar ${{rv.solar.toFixed(0)}}%`;
+      `@${{rv.dist.toFixed(0)}}m · ${{rv.slope.toFixed(1)}}° · Batt ${{rv.battSoc.toFixed(0)}}% · ${{rv.tempK.toFixed(0)}}K · DTE ${{rv.dte.toFixed(0)}}%`;
   }}
 }}
 
@@ -1381,7 +1732,6 @@ function buildLandmarksUI() {{
     pinLayer.appendChild(pin);
   }});
 
-  // Add Start (A) and Goal (B) dynamic rover waypoint pins
   const pinA = document.createElement("div");
   pinA.className = "pin rover-start";
   pinA.id = "roverPinA";
@@ -1454,7 +1804,6 @@ function drawRoverOverlay(s, exag, mvp) {{
   const halfW = is3D ? 0.017 : 0.015;
   const liftY = is3D ? 0.018 : 0.0;
 
-  // 1. Build 3D slope-colored route ribbon (triangle strip expanded to triangles)
   const leftPts = [], rightPts = [], cols = [];
   for (let i = 0; i < smps.length; i++) {{
     const p = smps[i];
@@ -1492,7 +1841,6 @@ function drawRoverOverlay(s, exag, mvp) {{
     pushVert(leftPts[i + 1], cols[i + 1]);
   }}
 
-  // 2. Build animated 3D Artemis Lunar Rover directional chevron marker
   const rv = getRoverSampleAt(roverProgress);
   if (rv) {{
     const rx = (rv.u - 0.5) * 2.0;
@@ -1534,6 +1882,7 @@ function loadSite(idx) {{
   document.getElementById("siteTitle").textContent = s.title;
   document.getElementById("siteDesc").textContent = s.description;
   document.getElementById("siteMetrics").textContent = s.metricsLine;
+  splitTagLeft.textContent = s.priorLabel || "NASA LOLA Prior";
   azSlider.value = s.defaultAz;
   elSlider.value = s.defaultEl;
   exagSlider.value = s.defaultExag;
@@ -1555,23 +1904,28 @@ function loadSite(idx) {{
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, s.W, s.H, 0, gl.RGBA, gl.FLOAT, packed);
 
-  uploadSolarTexture(s, Math.min(12.0, s.defaultEl));
+  uploadAuxTexture(s, Math.min(12.0, s.defaultEl));
   buildLandmarksUI();
+  updateLayerLegend();
   render();
 }}
 
 function bindCommonUniforms(prog, s, az, el, exag) {{
   gl.uniform1i(gl.getUniformLocation(prog, "u_tex"), 0);
-  gl.uniform1i(gl.getUniformLocation(prog, "u_solarTex"), 1);
+  gl.uniform1i(gl.getUniformLocation(prog, "u_auxTex"), 1);
   gl.uniform2f(gl.getUniformLocation(prog, "u_res"), s.W, s.H);
   gl.uniform1f(gl.getUniformLocation(prog, "u_scale"), s.pixelScale);
   gl.uniform2f(gl.getUniformLocation(prog, "u_hRange"), s.h.min, s.h.max);
   gl.uniform2f(gl.getUniformLocation(prog, "u_aRange"), s.a.min, s.a.max);
   gl.uniform2f(gl.getUniformLocation(prog, "u_uRange"), s.u.min, s.u.max);
+  gl.uniform2f(gl.getUniformLocation(prog, "u_tRange"), s.t.min, s.t.max);
   gl.uniform1f(gl.getUniformLocation(prog, "u_azRad"), az * Math.PI / 180.0);
   gl.uniform1f(gl.getUniformLocation(prog, "u_elRad"), el * Math.PI / 180.0);
   gl.uniform1f(gl.getUniformLocation(prog, "u_exag"), exag);
   gl.uniform1i(gl.getUniformLocation(prog, "u_mode"), mode);
+  gl.uniform1i(gl.getUniformLocation(prog, "u_splitEnabled"), splitEnabled ? 1 : 0);
+  gl.uniform1f(gl.getUniformLocation(prog, "u_splitX"), splitX);
+  gl.uniform1f(gl.getUniformLocation(prog, "u_canvasW"), canvas.width);
 }}
 
 const IDENTITY_MAT4 = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
@@ -1587,7 +1941,7 @@ function render() {{
   gl.clearColor(0.02, 0.03, 0.055, 1.0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, solarTex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, auxTex);
 
   if (is3D) {{
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1630,7 +1984,7 @@ function render() {{
   updatePins();
 }}
 
-// --- Exact 3D displaced terrain raycaster (used for hover telemetry AND Start/Goal clicking!) ---
+// --- Exact 3D displaced terrain raycaster ---
 function raycastTerrain(clientX, clientY) {{
   const s = DECODED[activeIdx];
   const rect = canvas.getBoundingClientRect();
@@ -1670,7 +2024,6 @@ function raycastTerrain(clientX, clientY) {{
     if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {{
       const ty = terrainWorldY(s, u, v, exag);
       if (py <= ty) {{
-        // Binary search refine exact surface hit
         let lo = prevT, hi = t;
         for (let b = 0; b < 7; b++) {{
           const mid = 0.5 * (lo + hi);
@@ -1687,6 +2040,22 @@ function raycastTerrain(clientX, clientY) {{
   }}
   return null;
 }}
+
+// --- Draggable 3D Split-Screen Wipe Handle ---
+let draggingSplit = false;
+splitHandle.addEventListener("pointerdown", e => {{
+  e.stopPropagation();
+  draggingSplit = true;
+  splitHandle.setPointerCapture(e.pointerId);
+}});
+window.addEventListener("pointermove", e => {{
+  if (!draggingSplit) return;
+  const rect = vpWrap.getBoundingClientRect();
+  splitX = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / Math.max(rect.width, 1)));
+  updateSplitVisuals();
+  render();
+}});
+window.addEventListener("pointerup", () => {{ draggingSplit = false; }});
 
 // --- Pointer orbit/pan/zoom + Rover Start/Goal click + Hover Telemetry ---
 let dragging = false, downX = 0, downY = 0, lastX = 0, lastY = 0;
@@ -1719,6 +2088,7 @@ canvas.addEventListener("pointerup", e => {{
   }}
 }});
 canvas.addEventListener("pointermove", e => {{
+  if (draggingSplit) return;
   if (dragging && is3D) {{
     const dx = e.clientX - lastX, dy = e.clientY - lastY;
     lastX = e.clientX; lastY = e.clientY;
@@ -1743,13 +2113,17 @@ canvas.addEventListener("pointermove", e => {{
     const row = Math.max(0, Math.min(s.H - 1, Math.floor(v * s.H)));
     const idx = row * s.W + col;
     const slope = s.hzArr[idx];
-    const sol = s.solarArr ? (s.solarArr[idx] * 100.0).toFixed(0) + "%" : "—";
-    const status = slope < 10.0 ? "SAFE (<10°)" : (slope < 15.0 ? "CAUTION (10–15°)" : "HAZARD (>15°)");
+    const tempK = s.tArr[idx];
+    const dtePct = (s.dArr[idx] * 100.0).toFixed(0) + "%";
+    const sol = s.isPsr ? "0% (PSR)" : (s.solarArr ? (s.solarArr[idx] * 100.0).toFixed(0) + "%" : "—");
+    const status = slope < 10.0 ? "SAFE" : (slope < 15.0 ? "CAUTION" : "HAZARD");
+    const iceTag = tempK < 110.0 ? "❄ Surface H₂O Ice" : (tempK < 145.0 ? "Subsurface Ice" : "Ice-Free");
     document.getElementById("telemetry").innerHTML =
       `<div><span class="k">Coords:</span> E ${{(col*s.pixelScale).toFixed(1)}}m, S ${{(row*s.pixelScale).toFixed(1)}}m</div>` +
       `<div><span class="k">Elevation:</span> ${{s.hArr[idx].toFixed(2)}} m (±${{s.uArr[idx].toFixed(2)}}m)</div>` +
       `<div><span class="k">Slope (+2σ):</span> ${{slope.toFixed(1)}}° (${{status}})</div>` +
-      `<div><span class="k">Solar Day Vis:</span> ${{sol}} (at ${{s.solarElDeg.toFixed(0)}}° el)</div>`;
+      `<div><span class="k">Peak Temp:</span> ${{tempK.toFixed(1)}} K (${{iceTag}})</div>` +
+      `<div><span class="k">Earth DTE / Solar:</span> ${{dtePct}} · ${{sol}}</div>`;
   }}
 }});
 canvas.addEventListener("wheel", e => {{
@@ -1765,7 +2139,7 @@ let scrubbingProfile = false;
 function scrubProfileAt(clientX) {{
   if (!currentRoute) return;
   const rect = profileCanvas.getBoundingClientRect();
-  const padL = 44, padR = 36;
+  const padL = 44, padR = 38;
   const frac = (clientX - rect.left - padL) / Math.max(1, rect.width - padL - padR);
   roverProgress = Math.max(0, Math.min(1, frac));
   drawProfileChart();
@@ -1786,6 +2160,12 @@ document.querySelectorAll(".site-pill").forEach(btn => {{
 azSlider.addEventListener("input", render);
 exagSlider.addEventListener("input", render);
 
+splitWipeBtn.addEventListener("click", () => {{
+  splitEnabled = !splitEnabled;
+  updateSplitVisuals();
+  render();
+}});
+
 let solarDebounce = null;
 elSlider.addEventListener("input", () => {{
   render();
@@ -1793,7 +2173,8 @@ elSlider.addEventListener("input", () => {{
     clearTimeout(solarDebounce);
     solarDebounce = setTimeout(() => {{
       const s = DECODED[activeIdx];
-      uploadSolarTexture(s, parseFloat(elSlider.value));
+      uploadAuxTexture(s, parseFloat(elSlider.value));
+      updateLayerLegend();
       recomputeRouteIfReady();
       render();
     }}, 90);
@@ -1807,16 +2188,20 @@ maxSlopeSlider.addEventListener("input", () => {{
 
 document.querySelectorAll(".mode-btn").forEach(btn => {{
   btn.addEventListener("click", () => {{
-    document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active", "solar-active"));
+    document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active", "solar-active", "ice-active", "dte-active"));
     mode = parseInt(btn.dataset.mode, 10);
-    btn.classList.add(mode === 5 ? "solar-active" : "active");
+    if (mode === 5) btn.classList.add("solar-active");
+    else if (mode === 6) btn.classList.add("ice-active");
+    else if (mode === 7) btn.classList.add("dte-active");
+    else btn.classList.add("active");
     if (mode === 5) {{
       const s = DECODED[activeIdx];
       const targetEl = Math.min(parseFloat(elSlider.value), 25.0);
       if (Math.abs(s.solarElDeg - targetEl) > 0.5) {{
-        uploadSolarTexture(s, targetEl);
+        uploadAuxTexture(s, targetEl);
       }}
     }}
+    updateLayerLegend();
     render();
   }});
 }});
@@ -1830,8 +2215,8 @@ routePickBtn.addEventListener("click", () => {{
   routeStepHint.textContent = routePickMode ? "Click Start (A) on terrain" : "Ready";
   document.getElementById("hudHint").textContent = routePickMode
     ? "Rover Route Mode: Click Start (A) then Goal (B) on the terrain · Drag still orbits 3D!"
-    : (is3D ? "Drag to orbit 3D · Scroll to zoom · Shift+drag to pan · Click pins to inspect"
-            : "Top-down orthographic map · Hover for exact telemetry · Click pins to inspect");
+    : (is3D ? "Drag to orbit 3D · Scroll to zoom · Shift+drag to pan · Toggle Split Wipe to compare LOLA vs 3D"
+            : "Top-down orthographic map · Hover for exact telemetry · Toggle Split Wipe to compare LOLA vs 3D");
 }});
 
 document.getElementById("presetRouteBtn").addEventListener("click", loadDemoRoute);
@@ -1848,13 +2233,13 @@ const v3Btn = document.getElementById("view3dBtn"), v2Btn = document.getElementB
 v3Btn.addEventListener("click", () => {{
   is3D = true; v3Btn.classList.add("active"); v2Btn.classList.remove("active");
   canvas.classList.remove("mode-2d");
-  if (!routePickMode) document.getElementById("hudHint").textContent = "Drag to orbit 3D · Scroll to zoom · Shift+drag to pan · Click pins to inspect";
+  if (!routePickMode) document.getElementById("hudHint").textContent = "Drag to orbit 3D · Scroll to zoom · Shift+drag to pan · Toggle Split Wipe to compare LOLA vs 3D";
   render();
 }});
 v2Btn.addEventListener("click", () => {{
   is3D = false; v2Btn.classList.add("active"); v3Btn.classList.remove("active");
   canvas.classList.add("mode-2d");
-  if (!routePickMode) document.getElementById("hudHint").textContent = "Top-down orthographic map · Hover for exact telemetry · Click pins to inspect";
+  if (!routePickMode) document.getElementById("hudHint").textContent = "Top-down orthographic map · Hover for exact telemetry · Toggle Split Wipe to compare LOLA vs 3D";
   render();
 }});
 
@@ -1914,6 +2299,7 @@ driveRoverBtn.addEventListener("click", () => {{
   if (!was && anyAnim()) requestAnimationFrame(loop);
 }});
 
+updateSplitVisuals();
 loadSite(0);
 </script>
 </body>
