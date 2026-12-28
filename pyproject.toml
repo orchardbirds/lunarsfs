@@ -4,20 +4,40 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lunarsfs"
-version = "0.1.0"
-description = "Differentiable lunar photometric stereo and sub-meter 3D reconstruction in PyTorch (MPS / CUDA / CPU)."
+version = "0.2.0"
+description = "Differentiable lunar photometric stereo, ShadowCam PSR radiosity, and sub-meter 3D reconstruction in PyTorch (MPS / CUDA / CPU)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "LunarSFS Contributors" }]
 keywords = [
     "lunar",
+    "moon",
     "planetary-science",
     "photometric-stereo",
     "shape-from-shading",
     "differentiable-rendering",
+    "shadowcam",
+    "lroc",
+    "artemis",
     "pytorch",
     "apple-silicon",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Astronomy",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Topic :: Scientific/Engineering :: Image Processing",
 ]
 dependencies = [
     "torch>=2.2.0",
@@ -25,12 +45,27 @@ dependencies = [
     "matplotlib>=3.8.0",
 ]
 
+[project.urls]
+Homepage = "https://orchardbirds.github.io/lunarsfs/"
+Repository = "https://github.com/orchardbirds/lunarsfs"
+"Live 3D Demo" = "https://orchardbirds.github.io/lunarsfs/"
+Issues = "https://github.com/orchardbirds/lunarsfs/issues"
+Releases = "https://github.com/orchardbirds/lunarsfs/releases"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
+    "build>=1.2.0",
+    "twine>=5.0.0",
 ]
 geospatial = [
     "rasterio>=1.3.0",
+    "certifi>=2024.0.0",
+]
+all = [
+    "rasterio>=1.3.0",
+    "certifi>=2024.0.0",
+    "pytest>=8.0.0",
 ]
 
 [project.scripts]

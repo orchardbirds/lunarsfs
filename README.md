@@ -2,14 +2,14 @@
 
 **Turning Moon shadows into 3D.**
 
-[![CI](https://img.shields.io/badge/tests-14%20passing-brightgreen)](#testing)
+[![CI](https://img.shields.io/badge/tests-15%20passing-brightgreen)](#testing)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![PyTorch](https://img.shields.io/badge/PyTorch-MPS%20%7C%20CUDA%20%7C%20CPU-ee4c2c)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **LunarSFS** is a pure-Python, Apple-Silicon-friendly (`MPS` / `CUDA` / `CPU`) toolkit for **differentiable lunar photometric stereo, sub-meter 3D reconstruction, real ShadowCam Permanently Shadowed Region (PSR) radiosity, and uncertainty-aware landing hazard analysis**—streaming real NASA LRO & KPLO spacecraft data without heavy USGS ISIS setup.
 
-> **Live Interactive WebGL2 Demo:** **[orchardbirds.github.io/lunarsfs](https://orchardbirds.github.io/lunarsfs/)** (or open [`docs/index.html`](docs/index.html) locally) — drag the Sun at 60 FPS across **Shackleton Crater's 100% Permanently Shadowed Floor (Real NASA ShadowCam)**, **Apollo 17 (Taurus-Littrow & *Challenger* LM)**, **Apollo 11 (Tranquility Base & *Eagle* LM)**, and a synthetic polar PSR crater.
+> **Live Interactive 3D WebGL2 Demo:** **[orchardbirds.github.io/lunarsfs](https://orchardbirds.github.io/lunarsfs/)** (or open [`docs/index.html`](docs/index.html) locally) — orbit in 3D, drag the Sun at 60 FPS, click **Plot Start → Goal** for uncertainty-aware **Artemis Rover A\* path planning** with live elevation/slope cross-sections, inspect **Lunar Day Solar Visibility %**, and click landmark pins across **Shackleton Crater's 100% Permanently Shadowed Floor**, **Apollo 17 (*Challenger* LM)**, **Apollo 11 (*Eagle* LM)**, and a polar PSR crater.
 
 ---
 
@@ -72,6 +72,11 @@ pip install -e ".[dev,geospatial]"
 ### CLI Commands
 
 ```bash
+# Reconstruct ANY lunar (lat, lon) coordinate from live NASA orbital data -> GeoTIFF + .glb + 3D WebGL viewer
+lunarsfs reconstruct --lat 20.1908 --lon 30.7717          # Auto-selects LROC NAC photometric stereo
+lunarsfs reconstruct --lat -89.67 --lon 129.78            # Auto-selects South Pole ShadowCam PSR radiosity
+lunarsfs reconstruct --lat 7.50 --lon 301.00 --snap-nearest
+
 # Real NASA ShadowCam 3D reconstruction inside Shackleton Crater's 100% permanently shadowed floor
 lunarsfs shadowcam
 

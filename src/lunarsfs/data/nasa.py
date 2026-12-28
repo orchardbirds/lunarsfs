@@ -128,6 +128,7 @@ class GeoMetadata:
     center_lon: float | None = None
     site_name: str = "lunar_site"
     dtm_res_label: str = "2 m/px"
+    has_reference_dtm: bool = True
 
 
 def _ssl_context() -> ssl.SSLContext:
@@ -266,20 +267,142 @@ def _fetch_pds3_band1_window(
     return crop.astype(np.float32), valid_frac, hdr
 
 
-def fetch_nasa_site_stack(
-    site_key: str = "apollo17",
+def _ode_query_products(
+    pt: str,
+    lat: float,
+    lon_360: float,
+    radius_deg: float,
+    ctx: ssl.SSLContext,
+    limit: int = 120,
+) -> list[dict[str, object]]:
+    """Query NASA PDS ODE for LRO LROC products overlapping a lat/lon bounding box."""
+    cos_lat = max(math.cos(math.radians(lat)), 0.05)
+    dlon = min(30.0, radius_deg / cos_lat)
+    minlat = max(-90.0, lat - radius_deg)
+    maxlat = min(90.0, lat + radius_deg)
+    wlon = (lon_360 - dlon) % 360.0
+    elon = (lon_360 + dlon) % 360.0
+    # Avoid wrap-around query split near 0/360 by clamping cleanly
+    if wlon > elon:
+        wlon, elon = max(0.0, lon_360 - dlon), min(360.0, lon_360 + dlon)
+    ode_url = (
+        f"{ODE_API_BASE}?target=moon&query=product&results=mf&output=JSON"
+        f"&ihid=LRO&iid=LROC&pt={pt}"
+        f"&minlat={minlat:.4f}&maxlat={maxlat:.4f}"
+        f"&westernlon={wlon:.4f}&easternlon={elon:.4f}&limit={limit}"
+    )
+    ode_data = json.loads(urllib.request.urlopen(ode_url, timeout=30, context=ctx).read().decode())
+    prods = ode_data.get("ODEResults", {}).get("Products", {})
+    prods = prods.get("Product", []) if isinstance(prods, dict) else []
+    if isinstance(prods, dict):
+        prods = [prods]
+    return prods
+
+
+def _discover_stereo_dtm_url(
+    lat: float,
+    lon_360: float,
+    ctx: ssl.SSLContext,
+) -> tuple[str, str, str] | None:
+    """Query NASA ODE `SDNDTM` to find an overlapping LROC stereo DTM GeoTIFF (if any)."""
+    try:
+        prods = _ode_query_products("SDNDTM", lat, lon_360, radius_deg=0.015, ctx=ctx, limit=25)
+    except Exception:
+        return None
+
+    best: tuple[float, str, str, str] | None = None
+    for p in prods:
+        pf = p.get("Product_files", {}).get("Product_file", [])
+        if isinstance(pf, dict):
+            pf = [pf]
+        for f in pf:
+            fname = str(f.get("FileName", ""))
+            url = str(f.get("URL", ""))
+            if not fname.upper().endswith(".TIF") or "DTM" not in fname.upper():
+                continue
+            # Prefer higher resolution (smaller pixel scale); parse e.g. NAC_DTM_...
+            res_m = float(p.get("Map_scale") or 5.0)
+            # Rewrite ASU PDS URL to NASA AWS Cloud PDS mirror when path matches SDP/NAC_DTM/...
+            m = re.search(r"(NAC_DTM/[^\s]+?\.TIF)$", url, flags=re.IGNORECASE)
+            cloud_url = f"{NASA_CLOUD_LROC_BASE}/{m.group(1)}" if m else url
+            res_label = f"{res_m:.0f} m/px" if res_m >= 1.0 else f"{res_m:.1f} m/px"
+            if best is None or res_m < best[0]:
+                best = (res_m, cloud_url, url, res_label)
+    if best is None:
+        return None
+    return best[1], best[2], best[3]
+
+
+def find_nearest_nac_pho_sites(
+    center_lat: float,
+    center_lon: float,
+    radii_deg: tuple[float, ...] = (0.25, 1.0, 3.0, 8.0),
+    max_results: int = 5,
+) -> list[dict[str, object]]:
+    """Search NASA PDS ODE around `(center_lat, center_lon)` for nearby `NAC_PHO` stacks."""
+    ctx = _ssl_context()
+    lon_360 = center_lon % 360.0
+    found: dict[str, dict[str, object]] = {}
+
+    for rad in radii_deg:
+        try:
+            prods = _ode_query_products("SDPPHO", center_lat, lon_360, radius_deg=rad, ctx=ctx, limit=200)
+        except Exception:
+            continue
+        for p in prods:
+            pname = str(p.get("Product_name", ""))
+            m = re.match(r"^NAC_PHO_([A-Z0-9]+)_M.*\.IMG$", pname, flags=re.IGNORECASE)
+            if not m:
+                continue
+            folder = m.group(1).upper()
+            plat = float(p.get("Center_latitude", center_lat))
+            plon = float(p.get("Center_longitude", lon_360)) % 360.0
+            # Great-circle distance on Moon (R = 1737.4 km)
+            dlat = math.radians(plat - center_lat)
+            dlon = math.radians(((plon - lon_360 + 180.0) % 360.0) - 180.0)
+            a = (
+                math.sin(dlat / 2.0) ** 2
+                + math.cos(math.radians(center_lat)) * math.cos(math.radians(plat)) * math.sin(dlon / 2.0) ** 2
+            )
+            dist_km = 2.0 * 1737.4 * math.asin(min(1.0, math.sqrt(max(0.0, a))))
+            entry = found.setdefault(
+                folder,
+                {"pho_folder": folder, "lat_deg": plat, "lon_deg": plon, "dist_km": dist_km, "count": 0},
+            )
+            entry["count"] = int(entry["count"]) + 1
+            if dist_km < float(entry["dist_km"]):
+                entry["dist_km"] = dist_km
+                entry["lat_deg"] = plat
+                entry["lon_deg"] = plon
+        if any(int(v["count"]) >= 4 for v in found.values()):
+            break
+
+    ranked = [v for v in found.values() if int(v["count"]) >= 4]
+    ranked.sort(key=lambda v: float(v["dist_km"]))
+    return ranked[:max_results]
+
+
+def fetch_lunar_coordinate_stack(
+    center_lat: float,
+    center_lon: float,
     cache_dir: str | Path | None = None,
-    center_lat: float | None = None,
-    center_lon: float | None = None,
     size_px: int = 160,
     max_views: int = 8,
     min_elevation_deg: float = 12.0,
     max_elevation_deg: float = 55.0,
+    snap_nearest: bool = False,
+    site_name: str | None = None,
+    pho_folder: str | None = None,
+    dtm_rel_path: str | None = None,
+    dtm_res_label: str = "2 m/px",
     verbose: bool = True,
 ) -> Path:
-    """Stream a real NASA LROC NAC_PHO multi-illumination stack (+ stereo DTM) for any catalog site.
+    """Stream a real NASA LROC NAC_PHO multi-illumination stack for ANY lunar `(lat, lon)`.
 
-    Caches GeoTIFF cutouts + `manifest.json` locally so subsequent runs are instant and offline.
+    Automatically discovers overlapping NASA PDS `SDPPHO` multi-sun observations and any
+    matching `SDNDTM` stereo DTM via NASA ODE. If the exact coordinate is not covered by a
+    map-projected `NAC_PHO` stack, either snaps to the nearest verified stack (`snap_nearest=True`)
+    or raises an informative error listing the closest NASA stacks and their coordinates.
     """
     import rasterio
     from rasterio.enums import Resampling
@@ -287,19 +410,14 @@ def fetch_nasa_site_stack(
     from rasterio.warp import transform_bounds
     from rasterio.windows import from_bounds as window_from_bounds
 
-    if site_key not in LUNAR_SITE_CATALOG:
-        raise ValueError(
-            f"Unknown site {site_key!r}. Available sites: {', '.join(sorted(LUNAR_SITE_CATALOG))}"
-        )
-    spec = LUNAR_SITE_CATALOG[site_key]
-    lat = spec.lat_deg if center_lat is None else center_lat
-    lon = spec.lon_deg if center_lon is None else center_lon
-
-    cache_path = Path(cache_dir) if cache_dir is not None else Path("data") / site_key
+    lat = float(center_lat)
+    lon_360 = float(center_lon) % 360.0
+    slug = f"lat{lat:+.3f}_lon{lon_360:.3f}".replace("+", "N").replace("-", "S").replace(".", "p")
+    cache_path = Path(cache_dir) if cache_dir is not None else Path("data") / slug
     manifest_path = cache_path / "manifest.json"
     if manifest_path.exists():
         if verbose:
-            print(f"Using cached NASA {spec.title} stack at {manifest_path}")
+            print(f"Using cached NASA lunar stack at {manifest_path}")
         return manifest_path
 
     cache_path.mkdir(parents=True, exist_ok=True)
@@ -308,58 +426,100 @@ def fetch_nasa_site_stack(
     os.environ["CPL_VSIL_CURL_ALLOWED_EXTENSIONS"] = ".IMG,.TIF,.img,.tif"
     os.environ["GDAL_HTTP_MAX_RETRY"] = "3"
 
-    # 1. Single NASA ODE query for all overlapping NAC_PHO products in this site folder
+    label = site_name or f"Lunar Site ({lat:+.4f}°, {lon_360:.4f}°E)"
     if verbose:
-        print(f"Querying NASA PDS ODE for {spec.title} ({lat:.4f}°N, {lon:.4f}°E)...")
-    lon_360 = lon % 360.0
-    ode_url = (
-        f"{ODE_API_BASE}?target=moon&query=product&results=mf&output=JSON"
-        f"&ihid=LRO&iid=LROC&pt=SDPPHO"
-        f"&minlat={lat - 0.01:.4f}&maxlat={lat + 0.01:.4f}"
-        f"&westernlon={lon_360 - 0.01:.4f}&easternlon={lon_360 + 0.01:.4f}&limit=100"
-    )
-    ode_data = json.loads(urllib.request.urlopen(ode_url, timeout=30, context=ctx).read().decode())
-    prods = ode_data.get("ODEResults", {}).get("Products", {})
-    prods = prods.get("Product", []) if isinstance(prods, dict) else []
-    if isinstance(prods, dict):
-        prods = [prods]
+        print(f"Querying NASA PDS ODE for {label}...")
 
-    prefix = f"NAC_PHO_{spec.pho_folder}_M"
-    pho_cloud_base = f"{NASA_CLOUD_LROC_BASE}/NAC_PHO/{spec.pho_folder}"
+    prods = _ode_query_products("SDPPHO", lat, lon_360, radius_deg=0.012, ctx=ctx, limit=150)
 
-    candidates: list[dict[str, object]] = []
-    for p in prods:
-        pname = str(p.get("Product_name", ""))
-        if not pname.startswith(prefix) or not pname.endswith(".IMG"):
-            continue
-        nac_id = pname.replace(f"NAC_PHO_{spec.pho_folder}_", "").replace(".IMG", "")
-        obs_time = str(p.get("Observation_time") or p.get("UTC_start_time") or "")
-        if not obs_time:
-            continue
-        az, el = lunar_sun_az_el(lat, lon_360, obs_time)
-        if not (min_elevation_deg <= el <= max_elevation_deg):
-            continue
+    def _collect_candidates(
+        raw_prods: list[dict[str, object]],
+        q_lat: float,
+        q_lon: float,
+        target_folder: str | None,
+    ) -> tuple[str | None, list[dict[str, object]]]:
+        by_folder: dict[str, list[dict[str, object]]] = {}
+        for p in raw_prods:
+            pname = str(p.get("Product_name", ""))
+            m = re.match(r"^NAC_PHO_([A-Z0-9]+)_(M.+)\.IMG$", pname, flags=re.IGNORECASE)
+            if not m:
+                continue
+            fld = m.group(1).upper()
+            if target_folder is not None and fld != target_folder.upper():
+                continue
+            nac_id = m.group(2)
+            obs_time = str(p.get("Observation_time") or p.get("UTC_start_time") or "")
+            if not obs_time:
+                continue
+            az, el = lunar_sun_az_el(q_lat, q_lon, obs_time)
+            if not (min_elevation_deg <= el <= max_elevation_deg):
+                continue
 
-        pf = p.get("Product_files", {}).get("Product_file", [])
-        if isinstance(pf, dict):
-            pf = [pf]
-        ode_img_url = next(
-            (str(f.get("URL")) for f in pf if str(f.get("FileName", "")).upper() == pname.upper()),
-            f"{pho_cloud_base}/{pname}",
-        )
-        candidates.append(
-            {
-                "nac_id": nac_id,
-                "cloud_url": f"{pho_cloud_base}/{pname}",
-                "url": ode_img_url,
-                "start_time": obs_time,
-                "sun_az_deg": az,
-                "sun_el_deg": el,
-            }
-        )
+            pf = p.get("Product_files", {}).get("Product_file", [])
+            if isinstance(pf, dict):
+                pf = [pf]
+            pho_cloud_base = f"{NASA_CLOUD_LROC_BASE}/NAC_PHO/{fld}"
+            ode_img_url = next(
+                (str(f.get("URL")) for f in pf if str(f.get("FileName", "")).upper() == pname.upper()),
+                f"{pho_cloud_base}/{pname}",
+            )
+            by_folder.setdefault(fld, []).append(
+                {
+                    "nac_id": nac_id,
+                    "cloud_url": f"{pho_cloud_base}/{pname}",
+                    "url": ode_img_url,
+                    "start_time": obs_time,
+                    "sun_az_deg": az,
+                    "sun_el_deg": el,
+                }
+            )
+        if not by_folder:
+            return None, []
+        # Pick the folder with best morning+afternoon coverage, breaking ties by total views
+        def _score(items: list[dict[str, object]]) -> tuple[int, int]:
+            e = sum(1 for c in items if float(c["sun_az_deg"]) < 180.0)
+            w = sum(1 for c in items if float(c["sun_az_deg"]) >= 180.0)
+            return (min(e, w), len(items))
+
+        best_folder = max(by_folder.keys(), key=lambda k: _score(by_folder[k]))
+        return best_folder, by_folder[best_folder]
+
+    chosen_folder, candidates = _collect_candidates(prods, lat, lon_360, pho_folder)
 
     if len(candidates) < 4:
-        raise RuntimeError(f"Only found {len(candidates)} overlapping NAC_PHO views for {spec.title}.")
+        nearby = find_nearest_nac_pho_sites(lat, lon_360)
+        if snap_nearest and nearby:
+            best_near = nearby[0]
+            lat = float(best_near["lat_deg"])
+            lon_360 = float(best_near["lon_deg"])
+            chosen_folder = str(best_near["pho_folder"])
+            if verbose:
+                print(
+                    f"  No direct NAC_PHO stack at exact coordinates; snapping {best_near['dist_km']:.1f} km "
+                    f"to nearest NASA stack {chosen_folder} ({lat:+.4f}°, {lon_360:.4f}°E)..."
+                )
+            prods = _ode_query_products("SDPPHO", lat, lon_360, radius_deg=0.02, ctx=ctx, limit=150)
+            chosen_folder, candidates = _collect_candidates(prods, lat, lon_360, chosen_folder)
+            if site_name is None:
+                label = f"NASA NAC_PHO {chosen_folder} ({lat:+.4f}°, {lon_360:.4f}°E)"
+        else:
+            hint_lines = [
+                f"  - {s['pho_folder']}: ({s['lat_deg']:+.4f}°, {s['lon_deg']:.4f}°E) — "
+                f"{s['dist_km']:.1f} km away ({s['count']} views)"
+                for s in nearby
+            ]
+            hint = (
+                "\nNearest verified NASA multi-illumination NAC_PHO stacks:\n" + "\n".join(hint_lines)
+                + "\nRe-run with `--snap-nearest` to automatically reconstruct the closest stack."
+                if hint_lines
+                else "\nTip: For South Pole PSRs (lat <= -80°), use `--mode shadowcam`, or run `lunarsfs sites`."
+            )
+            raise RuntimeError(
+                f"Only found {len(candidates)} overlapping NASA NAC_PHO views at ({lat:+.4f}°, {lon_360:.4f}°E).{hint}"
+            )
+
+    if len(candidates) < 4 or chosen_folder is None:
+        raise RuntimeError(f"Only found {len(candidates)} overlapping NAC_PHO views for {label}.")
 
     # Interleave morning (East sun) and afternoon (West sun) views across elevation range
     east_views = sorted([c for c in candidates if float(c["sun_az_deg"]) < 180.0], key=lambda c: float(c["sun_el_deg"]))
@@ -381,11 +541,23 @@ def fetch_nasa_site_stack(
             ordered.append(w_sel[idx])
 
     if verbose:
-        print(f"Found {len(candidates)} overlapping NAC views ({len(east_views)} morning, {len(west_views)} afternoon).")
+        print(
+            f"Found {len(candidates)} overlapping NAC_PHO views in {chosen_folder} "
+            f"({len(east_views)} morning, {len(west_views)} afternoon)."
+        )
         print(f"Streaming {size_px}x{size_px} cutouts from NASA Cloud PDS...")
 
     # Peek at the first candidate header to learn exact native map_scale & projection parameters
-    first_hdr = _read_pds3_header(str(ordered[0]["cloud_url"]), ctx)
+    first_hdr = None
+    for mirror_url in (str(ordered[0]["cloud_url"]), str(ordered[0]["url"])):
+        try:
+            first_hdr = _read_pds3_header(mirror_url, ctx)
+            break
+        except Exception:
+            continue
+    if first_hdr is None:
+        raise RuntimeError(f"Could not read PDS3 header for {ordered[0]['nac_id']}.")
+
     pixel_scale = float(first_hdr["map_scale"])
     half_extent = 0.5 * size_px * pixel_scale
     std_par = float(first_hdr["center_lat"])
@@ -474,68 +646,81 @@ def fetch_nasa_site_stack(
             )
 
     if len(saved_views) < 4:
-        raise RuntimeError(f"Only retrieved {len(saved_views)} valid cutouts for {spec.title} (need >= 4).")
+        raise RuntimeError(f"Only retrieved {len(saved_views)} valid cutouts for {label} (need >= 4).")
 
-    # 3. Stream matching NASA Stereo DTM if available in catalog
+    # 3. Stream matching NASA Stereo DTM (catalog path OR automatic ODE SDNDTM discovery!)
     ref_dtm_name: str | None = None
+    dtm_source_name: str | None = None
     datum_offset_m = 0.0
-    if spec.dtm_rel_path is not None:
-        dtm_url = f"{NASA_CLOUD_LROC_BASE}/{spec.dtm_rel_path}"
-        if verbose:
-            print(f"Streaming matching NASA stereo DTM ({spec.dtm_rel_path.split('/')[-1]})...")
-        dtm_path = cache_path / f"{site_key}_dtm_ref.tif"
-        try:
-            with rasterio.open("/vsicurl/" + dtm_url) as dtm_src:
-                if dtm_src.crs is not None:
-                    d_left, d_bottom, d_right, d_top = transform_bounds(
-                        target_crs_wkt, dtm_src.crs, left, bottom, right, top
-                    )
-                else:
-                    d_left, d_bottom, d_right, d_top = left, bottom, right, top
-                win = window_from_bounds(d_left, d_bottom, d_right, d_top, transform=dtm_src.transform)
-                dtm_arr = dtm_src.read(
-                    1,
-                    window=win,
-                    out_shape=(size_px, size_px),
-                    resampling=Resampling.cubic,
-                    boundless=True,
-                    fill_value=np.nan,
-                ).astype(np.float32)
+    dtm_urls: list[str] = []
+    if dtm_rel_path is not None:
+        dtm_urls = [f"{NASA_CLOUD_LROC_BASE}/{dtm_rel_path}"]
+        dtm_source_name = dtm_rel_path.split("/")[-1]
+    else:
+        discovered = _discover_stereo_dtm_url(lat, lon_360, ctx)
+        if discovered is not None:
+            dtm_urls = [discovered[0], discovered[1]]
+            dtm_res_label = discovered[2]
+            dtm_source_name = discovered[0].split("/")[-1]
 
-            valid_dtm = np.isfinite(dtm_arr) & (dtm_arr > -1e20)
-            if valid_dtm.any():
-                if not np.all(valid_dtm):
-                    dtm_arr = np.where(valid_dtm, dtm_arr, float(np.median(dtm_arr[valid_dtm])))
-                datum_offset_m = float(dtm_arr.mean())
-                dtm_rel = (dtm_arr - datum_offset_m).astype(np.float32)
-                with rasterio.open(
-                    dtm_path,
-                    "w",
-                    driver="GTiff",
-                    height=size_px,
-                    width=size_px,
-                    count=1,
-                    dtype="float32",
-                    crs=target_crs_wkt,
-                    transform=target_transform,
-                ) as dst:
-                    dst.write(dtm_rel, 1)
-                ref_dtm_name = dtm_path.name
-        except Exception as exc:
-            if verbose:
-                print(f"  Warning: could not fetch stereo DTM ({exc}); proceeding without stereo ref.")
+    if dtm_urls:
+        if verbose:
+            print(f"Streaming matching NASA stereo DTM ({dtm_source_name})...")
+        dtm_path = cache_path / "reference_dtm.tif"
+        for dtm_url in dtm_urls:
+            try:
+                with rasterio.open("/vsicurl/" + dtm_url) as dtm_src:
+                    if dtm_src.crs is not None:
+                        d_left, d_bottom, d_right, d_top = transform_bounds(
+                            target_crs_wkt, dtm_src.crs, left, bottom, right, top
+                        )
+                    else:
+                        d_left, d_bottom, d_right, d_top = left, bottom, right, top
+                    win = window_from_bounds(d_left, d_bottom, d_right, d_top, transform=dtm_src.transform)
+                    dtm_arr = dtm_src.read(
+                        1,
+                        window=win,
+                        out_shape=(size_px, size_px),
+                        resampling=Resampling.cubic,
+                        boundless=True,
+                        fill_value=np.nan,
+                    ).astype(np.float32)
+
+                valid_dtm = np.isfinite(dtm_arr) & (dtm_arr > -1e20)
+                if valid_dtm.any():
+                    if not np.all(valid_dtm):
+                        dtm_arr = np.where(valid_dtm, dtm_arr, float(np.median(dtm_arr[valid_dtm])))
+                    datum_offset_m = float(dtm_arr.mean())
+                    dtm_rel = (dtm_arr - datum_offset_m).astype(np.float32)
+                    with rasterio.open(
+                        dtm_path,
+                        "w",
+                        driver="GTiff",
+                        height=size_px,
+                        width=size_px,
+                        count=1,
+                        dtype="float32",
+                        crs=target_crs_wkt,
+                        transform=target_transform,
+                    ) as dst:
+                        dst.write(dtm_rel, 1)
+                    ref_dtm_name = dtm_path.name
+                    break
+            except Exception as exc:
+                if verbose:
+                    print(f"  Warning: could not fetch stereo DTM from {dtm_url} ({exc})")
 
     manifest = {
-        "site_key": site_key,
-        "site_name": spec.title,
-        "source": f"NASA PDS LRO LROC NAC_PHO ({spec.pho_folder})"
-        + (f" + {spec.dtm_rel_path.split('/')[-1]}" if ref_dtm_name else ""),
+        "site_key": slug,
+        "site_name": label,
+        "source": f"NASA PDS LRO LROC NAC_PHO ({chosen_folder})"
+        + (f" + {dtm_source_name}" if ref_dtm_name and dtm_source_name else ""),
         "center_lat": lat,
         "center_lon": lon_360,
         "pixel_scale_m": pixel_scale,
         "size_px": size_px,
         "datum_offset_m": datum_offset_m,
-        "dtm_res_label": spec.dtm_res_label,
+        "dtm_res_label": dtm_res_label if ref_dtm_name else "flat-prior",
         "crs_wkt": target_crs_wkt,
         "transform": list(target_transform)[:6],
         "reference_dtm": ref_dtm_name,
@@ -543,8 +728,45 @@ def fetch_nasa_site_stack(
     }
     manifest_path.write_text(json.dumps(manifest, indent=2))
     if verbose:
-        print(f"Cached real NASA {spec.title} dataset ({len(saved_views)} views) -> {manifest_path}")
+        print(f"Cached real NASA {label} dataset ({len(saved_views)} views) -> {manifest_path}")
     return manifest_path
+
+
+def fetch_nasa_site_stack(
+    site_key: str = "apollo17",
+    cache_dir: str | Path | None = None,
+    center_lat: float | None = None,
+    center_lon: float | None = None,
+    size_px: int = 160,
+    max_views: int = 8,
+    min_elevation_deg: float = 12.0,
+    max_elevation_deg: float = 55.0,
+    verbose: bool = True,
+) -> Path:
+    """Stream a real NASA LROC NAC_PHO multi-illumination stack (+ stereo DTM) for any catalog site."""
+    if site_key not in LUNAR_SITE_CATALOG:
+        raise ValueError(
+            f"Unknown site {site_key!r}. Available sites: {', '.join(sorted(LUNAR_SITE_CATALOG))}"
+        )
+    spec = LUNAR_SITE_CATALOG[site_key]
+    lat = spec.lat_deg if center_lat is None else center_lat
+    lon = spec.lon_deg if center_lon is None else center_lon
+    cache_path = Path(cache_dir) if cache_dir is not None else Path("data") / site_key
+    return fetch_lunar_coordinate_stack(
+        center_lat=lat,
+        center_lon=lon,
+        cache_dir=cache_path,
+        size_px=size_px,
+        max_views=max_views,
+        min_elevation_deg=min_elevation_deg,
+        max_elevation_deg=max_elevation_deg,
+        snap_nearest=False,
+        site_name=spec.title,
+        pho_folder=spec.pho_folder,
+        dtm_rel_path=spec.dtm_rel_path,
+        dtm_res_label=spec.dtm_res_label,
+        verbose=verbose,
+    )
 
 
 def fetch_apollo17_stack(
@@ -685,5 +907,6 @@ def load_geotiff_stack(
         center_lon=manifest.get("center_lon"),
         site_name=manifest.get("site_name", "lunar_site"),
         dtm_res_label=manifest.get("dtm_res_label", "2 m/px"),
+        has_reference_dtm=bool(manifest.get("reference_dtm")),
     )
     return scene, geo

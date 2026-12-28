@@ -29,6 +29,8 @@ from lunarsfs.physics.ephemeris import subsolar_selenographic
 
 ODE_API_BASE = "https://oderest.rsl.wustl.edu/live2/"
 LOLA_10M_SP_URL = "https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_83S_10MPP_ADJ.TIF"
+LOLA_20M_SP_URL = "https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_80S_20MPP_ADJ.TIF"
+LOLA_60M_SP_URL = "https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_60S_60MPP_ADJ.TIF"
 LOLA_PSR_SP_URL = "https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LPSR_80S_20MPP_ADJ.TIF"
 
 # Shackleton Crater permanently shadowed floor center in South Polar Stereographic (m)
@@ -91,21 +93,22 @@ def polar_sun_vector_sp(obs_time_utc: str, target_lat_deg: float, target_lon_deg
     return [sx / norm, sy / norm, sz / norm], float(sub_lon), float(sub_lat), float(math.degrees(el_rad))
 
 
-def fetch_shackleton_shadowcam_stack(
-    cache_dir: str | Path = "data/shackleton_psr",
+def fetch_polar_shadowcam_stack(
     center_lat: float = SHACKLETON_FLOOR_LAT,
     center_lon: float = SHACKLETON_FLOOR_LON,
+    cache_dir: str | Path | None = None,
     size_px: int = 160,
     pixel_scale: float = 2.0,
     max_views: int = 8,
     macro_extent_m: float = 28000.0,
     macro_size_px: int = 140,
+    site_name: str | None = None,
     verbose: bool = True,
 ) -> Path:
-    """Stream real multi-azimuth NASA ShadowCam COGs + NASA PGDA LOLA 10m DEM over Shackleton Crater.
+    """Stream real multi-azimuth NASA ShadowCam COGs + NASA PGDA LOLA DEM for any South Pole PSR.
 
-    Picks views evenly distributed across the 360° polar sub-solar longitude circle so
-    secondary bounce light illuminates Shackleton's dark floor from every wall azimuth!
+    Supports any coordinate with `center_lat <= -80.0°` (uses 10 m/px LOLA inside `-83°S`,
+    20 m/px LOLA for `-83°S..-80°S`, plus the 60 m/px macro crater DEM and official LPSR mask).
     """
     import certifi
     import rasterio
@@ -115,11 +118,18 @@ def fetch_shackleton_shadowcam_stack(
     from rasterio.windows import Window
     from rasterio.windows import from_bounds as window_from_bounds
 
-    cache_path = Path(cache_dir)
+    if center_lat > -80.0:
+        raise ValueError(
+            f"ShadowCam South Pole PSR streaming requires center_lat <= -80.0° (got {center_lat:.3f}°)."
+        )
+
+    lon_360 = float(center_lon) % 360.0
+    slug = f"psr_S{abs(center_lat):.3f}_E{lon_360:.3f}".replace(".", "p")
+    cache_path = Path(cache_dir) if cache_dir is not None else Path("data") / slug
     manifest_path = cache_path / "manifest.json"
     if manifest_path.exists():
         if verbose:
-            print(f"Using cached real NASA ShadowCam Shackleton stack at {manifest_path}")
+            print(f"Using cached real NASA ShadowCam stack at {manifest_path}")
         return manifest_path
 
     cache_path.mkdir(parents=True, exist_ok=True)
@@ -135,19 +145,26 @@ def fetch_shackleton_shadowcam_stack(
         VSI_CACHE="TRUE",
     )
 
-    # 1. Open NASA PGDA 10 m/px South Pole LOLA DEM to lock canonical South Polar Stereographic CRS
+    label = site_name or f"South Pole PSR ({center_lat:.3f}°, {lon_360:.2f}°E) — Real NASA ShadowCam"
+    micro_lola_url = LOLA_10M_SP_URL if center_lat <= -83.1 else LOLA_20M_SP_URL
+    micro_lola_label = "10 m/px" if center_lat <= -83.1 else "20 m/px"
+
+    # 1. Open NASA PGDA South Pole LOLA DEM to lock canonical South Polar Stereographic CRS
     if verbose:
-        print("Streaming NASA PGDA 10 m/px South Pole LOLA DEM (macro 28 km crater + local floor)...")
+        print(
+            f"Streaming NASA PGDA {micro_lola_label} South Pole LOLA DEM for {label} "
+            f"(macro {macro_extent_m / 1000:.0f} km bowl + local floor)..."
+        )
 
     moon_geog = (
         'GEOGCS["Moon",DATUM["D_Moon",SPHEROID["Moon",1737400,0]],'
         'PRIMEM["Reference_Meridian",0],UNIT["degree",0.0174532925199433]]'
     )
 
-    with gdal_env, rasterio.open("/vsicurl/" + LOLA_10M_SP_URL) as lola_src:
+    with gdal_env, rasterio.open("/vsicurl/" + micro_lola_url) as lola_src:
         sp_crs = lola_src.crs
         sp_crs_wkt = sp_crs.to_wkt()
-        xs, ys = transform(moon_geog, sp_crs, [center_lon], [center_lat])
+        xs, ys = transform(moon_geog, sp_crs, [lon_360], [center_lat])
         cx, cy = float(xs[0]), float(ys[0])
 
         half_micro = 0.5 * size_px * pixel_scale
@@ -155,7 +172,7 @@ def fetch_shackleton_shadowcam_stack(
         bottom, top = cy - half_micro, cy + half_micro
         micro_transform = from_bounds(left, bottom, right, top, size_px, size_px)
 
-        # Read integer pixel window from 10 m/px LOLA DEM and bicubic-upsample in PyTorch
+        # Read integer pixel window from LOLA DEM and bicubic-upsample in PyTorch
         win_f = window_from_bounds(left, bottom, right, top, transform=lola_src.transform)
         win_int = Window(
             int(math.floor(win_f.col_off)) - 2,
@@ -171,13 +188,12 @@ def fetch_shackleton_shadowcam_stack(
             .astype(np.float32)
         )
 
-    # Read macro 28 km x 28 km Shackleton Crater DEM from fast 60 m/px PGDA LOLA mosaic
+    # Read macro 28 km x 28 km crater bowl DEM from fast 60 m/px PGDA LOLA mosaic
     half_macro = 0.5 * macro_extent_m
     m_left, m_right = cx - half_macro, cx + half_macro
     m_bottom, m_top = cy - half_macro, cy + half_macro
     macro_transform = from_bounds(m_left, m_bottom, m_right, m_top, macro_size_px, macro_size_px)
-    lola_60m_url = "https://pgda.gsfc.nasa.gov/data/LOLA_20mpp/LDEM_60S_60MPP_ADJ.TIF"
-    with gdal_env, rasterio.open("/vsicurl/" + lola_60m_url) as msrc:
+    with gdal_env, rasterio.open("/vsicurl/" + LOLA_60M_SP_URL) as msrc:
         mw_f = window_from_bounds(m_left, m_bottom, m_right, m_top, transform=msrc.transform)
         mw_int = Window(
             int(math.floor(mw_f.col_off)),
@@ -207,8 +223,8 @@ def fetch_shackleton_shadowcam_stack(
 
     if verbose:
         print(
-            f"  Shackleton floor center: X={cx:.1f} m, Y={cy:.1f} m | "
-            f"Macro crater wall height above floor: +{lola_macro_rel.max():.0f} m"
+            f"  Target center: X={cx:.1f} m, Y={cy:.1f} m | "
+            f"Macro wall height above floor: +{lola_macro_rel.max():.0f} m"
         )
 
     # 2. Stream official NASA LOLA PSR mask (LPSR_80S_20MPP_ADJ.TIF)
@@ -251,14 +267,17 @@ def fetch_shackleton_shadowcam_stack(
         ) as dst:
             dst.write(arr, 1)
 
-    # 3. Query NASA PDS ODE tightly around our exact Shackleton floor patch (avoids edge-only strips)
+    # 3. Query NASA PDS ODE tightly around target patch (scale dlon by 1/cos(lat))
     if verbose:
-        print("Querying NASA PDS ODE for multi-azimuth KPLO ShadowCam observations of Shackleton...")
+        print(f"Querying NASA PDS ODE for multi-azimuth KPLO ShadowCam observations at ({center_lat:.3f}°, {lon_360:.2f}°E)...")
+    dlon = min(15.0, max(0.08, 0.015 / max(math.cos(math.radians(center_lat)), 0.005)))
+    wlon = max(0.0, lon_360 - dlon)
+    elon = min(360.0, lon_360 + dlon)
     ode_url = (
         f"{ODE_API_BASE}?target=moon&query=product&results=mf&output=JSON"
         f"&ihid=KPLO&iid=ShadowCam&pt=CAL"
-        f"&minlat={center_lat - 0.015:.4f}&maxlat={center_lat + 0.015:.4f}"
-        f"&westernlon={center_lon - 2.5:.2f}&easternlon={center_lon + 2.5:.2f}&limit=400"
+        f"&minlat={max(-90.0, center_lat - 0.015):.4f}&maxlat={min(-79.9, center_lat + 0.015):.4f}"
+        f"&westernlon={wlon:.2f}&easternlon={elon:.2f}&limit=400"
     )
     ode_data = json.loads(urllib.request.urlopen(ode_url, timeout=30, context=ctx).read().decode())
     prods = ode_data.get("ODEResults", {}).get("Products", {})
@@ -280,9 +299,8 @@ def fetch_shackleton_shadowcam_stack(
         )
         if not tif_url:
             continue
-        sun_vec, sub_lon, sub_lat, el_deg = polar_sun_vector_sp(obs_time, center_lat, center_lon)
+        sun_vec, sub_lon, sub_lat, el_deg = polar_sun_vector_sp(obs_time, center_lat, lon_360)
         obs_id = Path(tif_url).name.replace("_map_raw.tif", "")
-        # Prefer Southern summer / near-summer views (sub_lat < +0.3 deg) where Shackleton's rim is brightly lit
         candidates.append(
             {
                 "obs_id": obs_id,
@@ -296,15 +314,14 @@ def fetch_shackleton_shadowcam_stack(
             }
         )
 
-    # Sort into 12 azimuth bins (30 deg each), preferring higher solar elevation (brighter wall bounce)
+    # Sort into 12 azimuth bins (30 deg each), preferring Southern summer views
     bins: dict[int, list[dict[str, object]]] = {b: [] for b in range(12)}
     for c in candidates:
         b = int(((float(c["subsolar_lon_deg"]) + 180.0) % 360.0) // 30.0)
         bins[b].append(c)
     for b in bins:
-        bins[b].sort(key=lambda c: float(c["subsolar_lat_deg"]))  # most negative sub_lat = brightest S. summer!
+        bins[b].sort(key=lambda c: float(c["subsolar_lat_deg"]))
 
-    # Round-robin across azimuth bins for maximum 360° bounce-light coverage
     ordered: list[dict[str, object]] = []
     max_depth = max((len(v) for v in bins.values()), default=0)
     for depth in range(max_depth):
@@ -314,9 +331,8 @@ def fetch_shackleton_shadowcam_stack(
 
     if verbose:
         nonempty = sum(1 for v in bins.values() if v)
-        print(f"Found {len(candidates)} ShadowCam COGs across {nonempty}/12 azimuth bins. Streaming 2 m/px cutouts...")
+        print(f"Found {len(candidates)} ShadowCam COGs across {nonempty}/12 azimuth bins. Streaming {pixel_scale:.1f} m/px cutouts...")
 
-    # 4. Stream & reproject each ShadowCam COG onto the exact South Polar Stereographic target grid
     saved_views: list[dict[str, object]] = []
     used_bins: dict[int, int] = {}
 
@@ -324,7 +340,6 @@ def fetch_shackleton_shadowcam_stack(
         if len(saved_views) >= max_views:
             break
         b = int(((float(cand["subsolar_lon_deg"]) + 180.0) % 360.0) // 30.0)
-        # Keep azimuths diverse: at most 2 views per 30° bin
         if used_bins.get(b, 0) >= 2:
             continue
 
@@ -338,7 +353,6 @@ def fetch_shackleton_shadowcam_stack(
         else:
             try:
                 with gdal_env, rasterio.open("/vsicurl/" + str(cand["url"])) as src:
-                    # Quick bounds overlap check in source CRS before reading pixels
                     src_bounds = transform_bounds(sp_crs, src.crs, left, bottom, right, top)
                     if (
                         src_bounds[2] <= src.bounds.left
@@ -376,7 +390,6 @@ def fetch_shackleton_shadowcam_stack(
             if not np.all(valid):
                 dst_arr = np.where(valid, dst_arr, float(np.median(dst_arr[valid])))
 
-            # Reject flat/unilluminated dark-noise frames with near-zero SNR
             med_val = float(np.median(dst_arr))
             std_val = float(np.std(dst_arr))
             if med_val < 0.008 or std_val / max(med_val, 1e-6) < 0.03:
@@ -420,16 +433,17 @@ def fetch_shackleton_shadowcam_stack(
         time.sleep(0.35)
 
     if len(saved_views) < 4:
-        raise RuntimeError(f"Only retrieved {len(saved_views)} valid ShadowCam views over Shackleton (need >= 4).")
+        raise RuntimeError(
+            f"Only retrieved {len(saved_views)} valid ShadowCam views at ({center_lat:.3f}°, {lon_360:.2f}°E) (need >= 4)."
+        )
 
-    # Sort saved views by sub-solar longitude around the 360° circle
     saved_views.sort(key=lambda v: float(v["subsolar_lon_deg"]))
 
     manifest = {
-        "site_name": "Shackleton Crater Floor — Real NASA ShadowCam PSR",
-        "source": "NASA/KARI KPLO ShadowCam PDS4 CAL COGs + NASA PGDA LOLA 10 m/px South Pole DEM",
+        "site_name": label,
+        "source": f"NASA/KARI KPLO ShadowCam PDS4 CAL COGs + NASA PGDA LOLA {micro_lola_label} South Pole DEM",
         "center_lat": center_lat,
-        "center_lon": center_lon,
+        "center_lon": lon_360,
         "center_xy_m": [cx, cy],
         "pixel_scale_m": pixel_scale,
         "size_px": size_px,
@@ -447,8 +461,34 @@ def fetch_shackleton_shadowcam_stack(
     }
     manifest_path.write_text(json.dumps(manifest, indent=2))
     if verbose:
-        print(f"Cached real NASA ShadowCam Shackleton PSR stack ({len(saved_views)} views) -> {manifest_path}")
+        print(f"Cached real NASA ShadowCam PSR stack ({len(saved_views)} views) -> {manifest_path}")
     return manifest_path
+
+
+def fetch_shackleton_shadowcam_stack(
+    cache_dir: str | Path = "data/shackleton_psr",
+    center_lat: float = SHACKLETON_FLOOR_LAT,
+    center_lon: float = SHACKLETON_FLOOR_LON,
+    size_px: int = 160,
+    pixel_scale: float = 2.0,
+    max_views: int = 8,
+    macro_extent_m: float = 28000.0,
+    macro_size_px: int = 140,
+    verbose: bool = True,
+) -> Path:
+    """Convenience wrapper streaming Shackleton Crater's permanently shadowed floor."""
+    return fetch_polar_shadowcam_stack(
+        center_lat=center_lat,
+        center_lon=center_lon,
+        cache_dir=cache_dir,
+        size_px=size_px,
+        pixel_scale=pixel_scale,
+        max_views=max_views,
+        macro_extent_m=macro_extent_m,
+        macro_size_px=macro_size_px,
+        site_name="Shackleton Crater Floor — Real NASA ShadowCam PSR",
+        verbose=verbose,
+    )
 
 
 def load_shadowcam_psr_stack(

@@ -99,6 +99,11 @@ def main() -> None:
                     "detail": "Cluster of 6–15 m impact craters invisible in NASA's 10 m/px LOLA DEM, recovered at 2.0 m/px by LunarSFS.",
                 },
             ],
+            "rover_mission": {
+                "start": [36.0, 212.0],
+                "goal": [206.0, 44.0],
+                "max_slope_deg": 15.0,
+            },
         },
         {
             "key": "apollo17",
@@ -141,6 +146,11 @@ def main() -> None:
                     "detail": "Broad depression bordering the Taurus-Littrow safe landing plain (80% of the patch meets <10° Artemis slope criteria).",
                 },
             ],
+            "rover_mission": {
+                "start": [34.0, 198.0],
+                "goal": [146.0, 74.0],
+                "max_slope_deg": 14.0,
+            },
         },
         {
             "key": "apollo11",
@@ -176,6 +186,11 @@ def main() -> None:
                     "detail": "12 m impact crater completely absent from NASA's 2 m stereo DTM, clearly resolved in 3D at 0.40 m/px (28.2 dB relight PSNR).",
                 },
             ],
+            "rover_mission": {
+                "start": [10.0, 56.0],
+                "goal": [44.0, 26.0],
+                "max_slope_deg": 15.0,
+            },
         },
         {
             "key": "psr",
@@ -212,6 +227,11 @@ def main() -> None:
                     "detail": "5 m secondary crater on the permanently dark floor—invisible to direct-only SFS, crisply recovered from wall bounce light.",
                 },
             ],
+            "rover_mission": {
+                "start": [9.0, 31.0],
+                "goal": [31.0, 9.0],
+                "max_slope_deg": 15.0,
+            },
         },
     ]
 

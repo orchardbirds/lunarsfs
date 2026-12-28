@@ -1,0 +1,304 @@
+"""High-level any-coordinate reconstruction API for LunarSFS.
+
+Enables one-call 3D lunar reconstruction from any selenographic `(lat, lon)` coordinate:
+automatically streams real NASA LROC `NAC_PHO` (mid/low latitudes) or KPLO `ShadowCam` +
+NASA PGDA LOLA (South Pole PSRs, `lat <= -80°`), runs differentiable photometric stereo
+or 1-bounce crater-wall radiosity with Bayesian Bootstrap UQ, and exports GeoTIFFs,
+a binary `.glb` 3D mesh, Artemis hazard maps, and an interactive 3D WebGL2 HTML viewer.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import torch
+
+from lunarsfs.analysis.hazards import analyze_landing_hazards
+from lunarsfs.data.nasa import fetch_lunar_coordinate_stack, load_geotiff_stack
+from lunarsfs.data.shadowcam import fetch_polar_shadowcam_stack, load_shadowcam_psr_stack
+from lunarsfs.device import get_device
+from lunarsfs.export import export_geotiff, export_glb_mesh
+from lunarsfs.models.grid import MultiResHeightAlbedoGrid
+from lunarsfs.models.uncertainty import solve_ensemble_uq
+from lunarsfs.shadowcam_psr import solve_real_shadowcam_psr
+from lunarsfs.solver import SolverConfig
+from lunarsfs.viewer import export_interactive_viewer
+from lunarsfs.viz import save_apollo_dashboard, save_hazard_dashboard, save_real_shadowcam_dashboard
+
+
+@dataclass
+class ReconstructionBundle:
+    """Artifacts and quantitative metrics returned by `reconstruct_coordinates`."""
+
+    mode: str
+    site_name: str
+    center_lat: float
+    center_lon: float
+    pixel_scale_m: float
+    output_dir: Path
+    dem_tif: Path
+    uncertainty_tif: Path
+    albedo_tif: Path
+    glb_mesh: Path
+    viewer_html: Path
+    dashboard_png: Path
+    hazards_png: Path
+    report_json: Path
+    metrics: dict[str, float]
+    hazard_summary: dict[str, float]
+
+
+def resolve_reconstruction_mode(lat: float, mode: str = "auto") -> str:
+    """Choose `'shadowcam'` for South Pole PSRs (`lat <= -80°`) or `'nac'` elsewhere."""
+    mode_l = mode.lower().strip()
+    if mode_l in {"nac", "shadowcam"}:
+        return mode_l
+    if mode_l != "auto":
+        raise ValueError(f"Unsupported mode {mode!r}; expected 'auto', 'nac', or 'shadowcam'.")
+    return "shadowcam" if lat <= -80.0 else "nac"
+
+
+def _coord_slug(lat: float, lon: float) -> str:
+    lon_360 = lon % 360.0
+    ns = f"N{lat:.3f}" if lat >= 0 else f"S{abs(lat):.3f}"
+    return f"moon_{ns}_E{lon_360:.3f}".replace(".", "p")
+
+
+def reconstruct_coordinates(
+    lat: float,
+    lon: float,
+    mode: str = "auto",
+    name: str | None = None,
+    size: int = 160,
+    pixel_scale: float = 2.0,
+    max_views: int = 8,
+    lola_blur_m: float = 16.0,
+    steps: int = 220,
+    ensemble_size: int = 3,
+    snap_nearest: bool = False,
+    data_dir: str | Path | None = None,
+    output_dir: str | Path | None = None,
+    seed: int = 42,
+    device: str = "auto",
+    verbose: bool = True,
+) -> ReconstructionBundle:
+    """Stream real NASA orbital data at `(lat, lon)`, solve 3D terrain + UQ, and export all artifacts."""
+    if not (-90.0 <= lat <= 90.0):
+        raise ValueError(f"Latitude must be within [-90, 90] degrees (got {lat}).")
+
+    dev = get_device(device)
+    chosen_mode = resolve_reconstruction_mode(lat, mode)
+    lon_360 = float(lon) % 360.0
+    slug = _coord_slug(lat, lon_360)
+
+    cache_path = Path(data_dir) if data_dir is not None else Path("data") / slug
+    out_dir = Path(output_dir) if output_dir is not None else Path("outputs") / slug
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    if verbose:
+        print(
+            f"LunarSFS Any-Coordinate Reconstruction | ({lat:+.4f}°, {lon_360:.4f}°E) | "
+            f"mode={chosen_mode} | device={dev}"
+        )
+
+    if chosen_mode == "shadowcam":
+        manifest_path = fetch_polar_shadowcam_stack(
+            center_lat=lat,
+            center_lon=lon_360,
+            cache_dir=cache_path,
+            size_px=size,
+            pixel_scale=pixel_scale,
+            max_views=max_views,
+            site_name=name,
+            verbose=verbose,
+        )
+        data = load_shadowcam_psr_stack(manifest_path, device=dev)
+        res = solve_real_shadowcam_psr(
+            data, steps=steps, ensemble_size=ensemble_size, seed=seed, verbose=verbose
+        )
+        dem_tif = export_geotiff(res.height_mean, out_dir / f"{slug}_dem.tif", geo=data.geo, pixel_scale=data.pixel_scale)
+        unc_tif = export_geotiff(res.height_std, out_dir / f"{slug}_uncertainty.tif", geo=data.geo, pixel_scale=data.pixel_scale)
+        alb_tif = export_geotiff(res.albedo_mean, out_dir / f"{slug}_albedo.tif", geo=data.geo, pixel_scale=data.pixel_scale)
+        glb_path = export_glb_mesh(
+            res.height_mean, res.albedo_mean, out_dir / f"{slug}_3d.glb", pixel_scale=data.pixel_scale, vertical_exaggeration=1.5
+        )
+        haz = analyze_landing_hazards(
+            res.height_mean,
+            pixel_scale=data.pixel_scale,
+            uncertainty=res.height_std,
+            lander_diameter_m=12.0,
+            min_boulder_height_m=1.2,
+        )
+        dash_path = save_real_shadowcam_dashboard(data, res, out_dir / f"{slug}_dashboard.png")
+        haz_path = save_hazard_dashboard(
+            res.height_mean.cpu().numpy(), haz, data.pixel_scale, data.site_name, out_dir / f"{slug}_hazards.png"
+        )
+        viewer_path = export_interactive_viewer(
+            res.height_mean,
+            res.albedo_mean,
+            out_dir / f"{slug}_viewer.html",
+            pixel_scale=data.pixel_scale,
+            uncertainty=res.height_std,
+            hazard_score=haz.ucb_slope_deg,
+            title=f"LunarSFS — {data.site_name}",
+            subtitle=(
+                f"Center ({lat:+.4f}°, {lon_360:.4f}°E) · {data.pixel_scale:.1f} m/px "
+                f"Real NASA ShadowCam PSR Radiosity"
+            ),
+        )
+        report_path = out_dir / "report.json"
+        report_path.write_text(
+            json.dumps(
+                {
+                    "mode": "shadowcam",
+                    "site_name": data.site_name,
+                    "center_lat": lat,
+                    "center_lon": lon_360,
+                    "pixel_scale_m": data.pixel_scale,
+                    "metrics": res.metrics,
+                    "hazard_summary": haz.summary,
+                    "top_landing_sites": [asdict(s) for s in haz.top_landing_sites],
+                },
+                indent=2,
+            )
+        )
+        return ReconstructionBundle(
+            mode="shadowcam",
+            site_name=data.site_name,
+            center_lat=lat,
+            center_lon=lon_360,
+            pixel_scale_m=data.pixel_scale,
+            output_dir=out_dir,
+            dem_tif=dem_tif,
+            uncertainty_tif=unc_tif,
+            albedo_tif=alb_tif,
+            glb_mesh=glb_path,
+            viewer_html=viewer_path,
+            dashboard_png=dash_path,
+            hazards_png=haz_path,
+            report_json=report_path,
+            metrics=res.metrics,
+            hazard_summary=haz.summary,
+        )
+
+    # Mid/low-latitude real NASA LROC NAC_PHO photometric stereo
+    manifest_path = fetch_lunar_coordinate_stack(
+        center_lat=lat,
+        center_lon=lon_360,
+        cache_dir=cache_path,
+        size_px=size,
+        max_views=max_views,
+        snap_nearest=snap_nearest,
+        site_name=name,
+        verbose=verbose,
+    )
+    scene_probe, _ = load_geotiff_stack(manifest_path, lola_blur_sigma_m=lola_blur_m, device=dev)
+    patch_extent_m = scene_probe.height_gt.shape[0] * scene_probe.pixel_scale
+    eff_lola_sigma_m = min(lola_blur_m, max(4.5, 0.11 * patch_extent_m))
+    scene, geo = load_geotiff_stack(manifest_path, lola_blur_sigma_m=eff_lola_sigma_m, device=dev)
+
+    shadow_steps = max(48, scene.height_gt.shape[0] // 2)
+    cfg = SolverConfig(
+        steps=steps,
+        lr=0.045,
+        align_lr=0.035,
+        weight_lola=0.25 if geo.has_reference_dtm else 0.02,
+        weight_albedo_tv=0.015,
+        weight_height_smooth=0.004,
+        lola_sigma_m=eff_lola_sigma_m,
+        shadow_steps=shadow_steps,
+        learn_alignment=True,
+        learn_rotation=False,
+        learn_gain=True,
+        log_every=max(1, steps // 4),
+    )
+
+    init_alb = float(torch.clamp(scene.train_images.mean() * 2.5, 0.06, 0.18).item())
+
+    def _factory(base_h: torch.Tensor, member_seed: int) -> MultiResHeightAlbedoGrid:
+        torch.manual_seed(member_seed)
+        return MultiResHeightAlbedoGrid(base_height=base_h, init_albedo=init_alb, min_res=16)
+
+    uq_res = solve_ensemble_uq(
+        model_factory=_factory,
+        scene=scene,
+        config=cfg,
+        num_members=ensemble_size,
+        dirichlet_alpha=1.5,
+        prior_perturb_std=0.12 if geo.has_reference_dtm else 0.05,
+        seed=seed,
+        model_name=f"{slug}Ensemble",
+        verbose=verbose,
+    )
+
+    dem_tif = export_geotiff(uq_res.height_mean, out_dir / f"{slug}_dem.tif", geo=geo, pixel_scale=scene.pixel_scale)
+    unc_tif = export_geotiff(uq_res.height_std, out_dir / f"{slug}_uncertainty.tif", geo=geo, pixel_scale=scene.pixel_scale)
+    alb_tif = export_geotiff(uq_res.albedo_mean, out_dir / f"{slug}_albedo.tif", geo=geo, pixel_scale=scene.pixel_scale)
+    glb_path = export_glb_mesh(
+        uq_res.height_mean,
+        uq_res.albedo_mean,
+        out_dir / f"{slug}_3d.glb",
+        pixel_scale=scene.pixel_scale,
+        vertical_exaggeration=1.5,
+    )
+    haz = analyze_landing_hazards(
+        uq_res.height_mean,
+        pixel_scale=scene.pixel_scale,
+        uncertainty=uq_res.height_std,
+        lander_diameter_m=10.0,
+        min_boulder_height_m=0.8,
+    )
+    dash_path = save_apollo_dashboard(scene, uq_res, geo.site_name, out_dir / f"{slug}_dashboard.png")
+    haz_path = save_hazard_dashboard(
+        uq_res.height_mean.cpu().numpy(), haz, scene.pixel_scale, geo.site_name, out_dir / f"{slug}_hazards.png"
+    )
+    actual_lat = geo.center_lat if geo.center_lat is not None else lat
+    actual_lon = geo.center_lon if geo.center_lon is not None else lon_360
+    viewer_path = export_interactive_viewer(
+        uq_res.height_mean,
+        uq_res.albedo_mean,
+        out_dir / f"{slug}_viewer.html",
+        pixel_scale=scene.pixel_scale,
+        uncertainty=uq_res.height_std,
+        hazard_score=haz.ucb_slope_deg,
+        title=f"LunarSFS — {geo.site_name}",
+        subtitle=f"Center ({actual_lat:+.4f}°, {actual_lon:.4f}°E) · {scene.pixel_scale:.2f} m/px Real NASA LROC NAC",
+    )
+    report_path = out_dir / "report.json"
+    report_path.write_text(
+        json.dumps(
+            {
+                "mode": "nac",
+                "site_name": geo.site_name,
+                "center_lat": actual_lat,
+                "center_lon": actual_lon,
+                "pixel_scale_m": scene.pixel_scale,
+                "has_reference_dtm": geo.has_reference_dtm,
+                "metrics": uq_res.metrics,
+                "hazard_summary": haz.summary,
+                "top_landing_sites": [asdict(s) for s in haz.top_landing_sites],
+                "top_boulders": [asdict(b) for b in haz.boulders[:20]],
+            },
+            indent=2,
+        )
+    )
+    return ReconstructionBundle(
+        mode="nac",
+        site_name=geo.site_name,
+        center_lat=actual_lat,
+        center_lon=actual_lon,
+        pixel_scale_m=scene.pixel_scale,
+        output_dir=out_dir,
+        dem_tif=dem_tif,
+        uncertainty_tif=unc_tif,
+        albedo_tif=alb_tif,
+        glb_mesh=glb_path,
+        viewer_html=viewer_path,
+        dashboard_png=dash_path,
+        hazards_png=haz_path,
+        report_json=report_path,
+        metrics=uq_res.metrics,
+        hazard_summary=haz.summary,
+    )

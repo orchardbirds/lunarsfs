@@ -50,6 +50,27 @@ def test_geotiff_glb_obj_and_viewer_exports(tmp_path: Path) -> None:
     )
     txt = html.read_text()
     assert html.exists() and "webgl2" in txt and "Lunar Relight" in txt
+    assert "planRoverRoute" in txt and "computeSolarMap" in txt and "profileCanvas" in txt
+
+
+def test_any_coordinate_cli_and_mode_resolution() -> None:
+    """Verify `lunarsfs reconstruct` CLI argument parsing and auto mode selection."""
+    from lunarsfs.api import resolve_reconstruction_mode
+    from lunarsfs.cli import build_parser
+
+    assert resolve_reconstruction_mode(-89.67, "auto") == "shadowcam"
+    assert resolve_reconstruction_mode(-80.0, "auto") == "shadowcam"
+    assert resolve_reconstruction_mode(20.1908, "auto") == "nac"
+    assert resolve_reconstruction_mode(-85.0, "nac") == "nac"
+    assert resolve_reconstruction_mode(0.67, "shadowcam") == "shadowcam"
+
+    parser = build_parser()
+    args = parser.parse_args(
+        ["reconstruct", "--lat", "7.5", "--lon", "301.0", "--snap-nearest", "--steps", "120"]
+    )
+    assert args.command == "reconstruct"
+    assert abs(args.lat - 7.5) < 1e-6 and abs(args.lon - 301.0) < 1e-6
+    assert args.mode == "auto" and args.snap_nearest is True and args.steps == 120
 
 
 def test_artemis_hazard_analyzer_detects_boulders_and_safe_pads() -> None:

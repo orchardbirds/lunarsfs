@@ -10,6 +10,7 @@ from pathlib import Path
 import torch
 
 from lunarsfs.analysis.hazards import analyze_landing_hazards
+from lunarsfs.api import reconstruct_coordinates
 from lunarsfs.data.nasa import (
     LUNAR_SITE_CATALOG,
     fetch_nasa_site_stack,
@@ -492,6 +493,45 @@ def _run_shadowcam(args: argparse.Namespace) -> None:
     print(f"\nOutputs saved to {out_dir}: {dash_path}, {haz_path}, {viewer_path}, {glb_path}, {dem_tif}")
 
 
+def _run_reconstruct(args: argparse.Namespace) -> None:
+    """Any-coordinate real NASA lunar 3D reconstruction CLI (`lunarsfs reconstruct`)."""
+    bundle = reconstruct_coordinates(
+        lat=args.lat,
+        lon=args.lon,
+        mode=args.mode,
+        name=args.name,
+        size=args.size,
+        pixel_scale=args.pixel_scale,
+        max_views=args.max_views,
+        lola_blur_m=args.lola_blur_m,
+        steps=args.steps,
+        ensemble_size=args.ensemble_size,
+        snap_nearest=args.snap_nearest,
+        data_dir=args.data_dir,
+        output_dir=args.output,
+        seed=args.seed,
+        device=args.device,
+        verbose=True,
+    )
+    m = bundle.metrics
+    print(f"\n=== LunarSFS Any-Coordinate Reconstruction Summary ({bundle.mode.upper()}) ===")
+    print(f"Site         : {bundle.site_name} ({bundle.center_lat:+.4f}°, {bundle.center_lon:.4f}°E)")
+    print(f"Resolution   : {bundle.pixel_scale_m:.2f} m/px")
+    if bundle.mode == "shadowcam":
+        print(f"PSR Fraction : {m['psr_area_pct']:.1f}% (official NASA LPSR)")
+        print(f"Unseen HF r  : {m['lola_only_hf_r']:.3f} (LOLA) -> {m['radiosity_3d_hf_r']:.3f} (3D Radiosity)")
+        print(f"Mean σ_z     : {m['mean_uncertainty_m']:.2f} m")
+    else:
+        print(f"Relight PSNR : {m['relight_psnr_db']:.2f} dB (held-out real LROC NAC)")
+        print(f"Mean σ_z     : {m['uq_mean_std_m']:.3f} m")
+    print(f"Safe Landing : {bundle.hazard_summary['safe_landing_area_pct']:.1f}% (<10° slope, <0.45 m rock)")
+    print(f"\nOutputs saved to {bundle.output_dir}:")
+    print(f"  - 3D Viewer : {bundle.viewer_html}")
+    print(f"  - 3D Mesh   : {bundle.glb_mesh}")
+    print(f"  - GeoTIFFs  : {bundle.dem_tif}, {bundle.uncertainty_tif}, {bundle.albedo_tif}")
+    print(f"  - Reports   : {bundle.dashboard_png}, {bundle.hazards_png}, {bundle.report_json}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lunarsfs",
@@ -593,6 +633,36 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--device", type=str, default="auto")
     sc.add_argument("--output", type=str, default="outputs/shackleton_psr")
     sc.set_defaults(func=_run_shadowcam)
+
+    rec = sub.add_parser(
+        "reconstruct",
+        help="Reconstruct ANY lunar (lat, lon) coordinate from live NASA LROC NAC or ShadowCam data.",
+    )
+    rec.add_argument("--lat", type=float, required=True, help="Selenographic latitude in degrees [-90, 90].")
+    rec.add_argument("--lon", type=float, required=True, help="Selenographic East longitude in degrees [-180, 360].")
+    rec.add_argument(
+        "--mode",
+        choices=["auto", "nac", "shadowcam"],
+        default="auto",
+        help="Data/physics mode (auto selects ShadowCam PSR for lat <= -80°, LROC NAC otherwise).",
+    )
+    rec.add_argument("--name", type=str, default=None, help="Optional human-readable site label.")
+    rec.add_argument("--size", type=int, default=160, help="Output patch size in pixels (size × size).")
+    rec.add_argument("--pixel-scale", type=float, default=2.0, help="Target pixel scale (m/px) for ShadowCam mode.")
+    rec.add_argument("--max-views", type=int, default=8, help="Maximum orbital views to stream.")
+    rec.add_argument("--lola-blur-m", type=float, default=16.0, help="Coarse prior smoothing scale (m) for NAC mode.")
+    rec.add_argument("--steps", type=int, default=220, help="Optimization steps per ensemble member.")
+    rec.add_argument("--ensemble-size", type=int, default=3, help="Bayesian Bootstrap ensemble size for UQ.")
+    rec.add_argument(
+        "--snap-nearest",
+        action="store_true",
+        help="If exact coordinates lack a NAC_PHO stack, snap automatically to the nearest NASA stack.",
+    )
+    rec.add_argument("--data-dir", type=str, default=None, help="Cache directory for streamed NASA cutouts.")
+    rec.add_argument("--output", type=str, default=None, help="Output directory for GeoTIFF/.glb/WebGL artifacts.")
+    rec.add_argument("--seed", type=int, default=42)
+    rec.add_argument("--device", type=str, default="auto")
+    rec.set_defaults(func=_run_reconstruct)
 
     return parser
 
