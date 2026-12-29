@@ -163,6 +163,8 @@ def main() -> None:
             "badge": "Real NASA ShadowCam · 2.0 m/px",
             "prior_label": "NASA LOLA 10 m/px Prior",
             "is_psr": True,
+            "lat_deg": -89.67,
+            "lon_deg": 129.78,
             "description": (
                 "Real NASA/KARI ShadowCam 2 m/px 3D reconstruction INSIDE Shackleton Crater's 100% permanently "
                 "shadowed floor (-89.67°S, 129.78°E) from secondary sunlight bouncing off the +4.5 km crater walls. "
@@ -215,6 +217,8 @@ def main() -> None:
             "badge": "Real ShadowCam · 9-Tile 1 km²",
             "prior_label": "NASA LOLA 10 m/px Mosaic",
             "is_psr": True,
+            "lat_deg": -89.67,
+            "lon_deg": 129.78,
             "description": (
                 "Seamless 9-tile spatially varying 1+2-bounce radiosity + Epistemic UQ mosaic covering 1 km × 1 km "
                 "(920 m interior) of Shackleton Crater's 100% PSR floor. Coupled IR+SW thermal equilibrium maps "
@@ -267,6 +271,8 @@ def main() -> None:
             "badge": "Real NASA LROC · 1.4 m/px",
             "prior_label": "Coarse LOLA-Scale Prior",
             "is_psr": False,
+            "lat_deg": 20.1908,
+            "lon_deg": 30.7717,
             "description": (
                 "Real NASA LROC NAC multi-illumination reconstruction centered on the Apollo 17 landing site "
                 "(20.1908°N, 30.7717°E). Drag Split Wipe across the Challenger LM pin to watch the 1972 descent stage pop into 3D!"
@@ -318,6 +324,8 @@ def main() -> None:
             "badge": "Real NASA LROC · 0.40 m/px",
             "prior_label": "Coarse LOLA-Scale Prior",
             "is_psr": False,
+            "lat_deg": 0.6741,
+            "lon_deg": 23.4730,
             "description": (
                 "40 cm/px real NASA LROC NAC reconstruction of Tranquility Base (0.6741°N, 23.4730°E). "
                 "Orbit in 3D around the Eagle Lunar Module descent stage and drag Split Wipe to see sub-meter craters emerge."
@@ -362,6 +370,8 @@ def main() -> None:
             "badge": "Real NASA LOLA + LPSR · 10 m/px",
             "prior_label": "Smoothed Regional LOLA",
             "is_psr": False,
+            "lat_deg": -89.45,
+            "lon_deg": 222.70,
             "description": (
                 "Official NASA Artemis III candidate region: Shackleton–de Gerlache Connecting Ridge (-89.45°S, 222.70°E, "
                 "1.6 × 1.6 km). Click 📡 Earth Comms DTE to see the 43% direct-Earth ridge spine and ❄ Ice Cold-Traps (49 K LPSR) right next door!"
@@ -389,6 +399,8 @@ def main() -> None:
             "badge": "Real NASA LROC · 1.0 m/px",
             "prior_label": "Coarse LOLA-Scale Prior",
             "is_psr": False,
+            "lat_deg": 7.50,
+            "lon_deg": 301.00,
             "description": (
                 "Real NASA LROC NAC photometric stereo over Reiner Gamma (7.50°N, 301.00°E)—a famous bright magnetic anomaly swirl. "
                 "Switch between Albedo and Elevation to see how LunarSFS disentangles swirl brightness from true mare topography (-89% error vs constant-albedo SFS)."
@@ -433,6 +445,8 @@ def main() -> None:
             "badge": "ShadowCam Physics · 0.50 m/px",
             "prior_label": "Direct-Only SFS (Blind in PSR)",
             "is_psr": True,
+            "lat_deg": -89.50,
+            "lon_deg": 120.0,
             "description": (
                 "5 boulders and a micro-crater reconstructed INSIDE a 100% permanently shadowed polar crater "
                 "floor solely from secondary sunlight bouncing off the sunlit opposite crater wall. "

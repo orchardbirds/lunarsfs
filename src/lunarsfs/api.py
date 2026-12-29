@@ -21,7 +21,13 @@ from lunarsfs.data.shadowcam import fetch_polar_shadowcam_stack, load_shadowcam_
 from lunarsfs.device import get_device
 from lunarsfs.export import export_geotiff, export_glb_mesh
 from lunarsfs.models.grid import MultiResHeightAlbedoGrid
-from lunarsfs.models.uncertainty import solve_ensemble_uq
+from lunarsfs.models.neural_prior import (
+    SolarConditionedUNet,
+    load_neural_prior,
+    reconstruct_with_neural_prior,
+)
+from lunarsfs.models.uncertainty import EnsembleUQResult, solve_ensemble_uq
+from lunarsfs.physics.thermal import compute_dte_visibility_map, compute_local_thermal_map
 from lunarsfs.shadowcam_psr import solve_real_shadowcam_psr
 from lunarsfs.solver import SolverConfig
 from lunarsfs.viewer import export_interactive_viewer
@@ -78,6 +84,9 @@ def reconstruct_coordinates(
     steps: int = 220,
     ensemble_size: int = 3,
     snap_nearest: bool = False,
+    fast_neural: bool = False,
+    instant_neural: bool = False,
+    neural_checkpoint: str | Path | None = None,
     data_dir: str | Path | None = None,
     output_dir: str | Path | None = None,
     seed: int = 42,
@@ -217,21 +226,81 @@ def reconstruct_coordinates(
 
     init_alb = float(torch.clamp(scene.train_images.mean() * 2.5, 0.06, 0.18).item())
 
-    def _factory(base_h: torch.Tensor, member_seed: int) -> MultiResHeightAlbedoGrid:
-        torch.manual_seed(member_seed)
-        return MultiResHeightAlbedoGrid(base_height=base_h, init_albedo=init_alb, min_res=16)
+    if fast_neural or instant_neural:
+        ckpt_candidates = [
+            Path(neural_checkpoint) if neural_checkpoint is not None else None,
+            Path("outputs/neural_prior/solar_unet_v1.pt"),
+            Path(__file__).resolve().parent.parent.parent / "outputs" / "neural_prior" / "solar_unet_v1.pt",
+        ]
+        ckpt_found = next((p for p in ckpt_candidates if p is not None and p.exists()), None)
+        if ckpt_found is not None:
+            nn_model = load_neural_prior(ckpt_found, device=dev)
+            if verbose:
+                print(f"Loaded SolarConditionedUNet prior from {ckpt_found}")
+        else:
+            nn_model = SolarConditionedUNet(base_ch=32).to(dev)
+            if verbose:
+                print("No pretrained checkpoint found; running hybrid refinement from fresh SolarConditionedUNet.")
+        ref_steps = 0 if instant_neural else min(40, max(20, steps // 5))
+        nn_res = reconstruct_with_neural_prior(
+            nn_model,
+            scene.train_images,
+            scene.train_sun_vecs,
+            scene.height_lola,
+            pixel_scale=scene.pixel_scale,
+            refine_steps=ref_steps,
+        )
+        # Compute calibrated relight PSNR on held-out test views
+        with torch.no_grad():
+            from lunarsfs.physics.normals import height_to_normals
+            from lunarsfs.physics.reflectance import lunar_lambert_reflectance
+            from lunarsfs.physics.shadows import compute_soft_visibility
+            nrm = height_to_normals(nn_res.height_refined, pixel_scale=scene.pixel_scale)
+            vis = compute_soft_visibility(nn_res.height_refined, scene.test_sun_vecs, pixel_scale=scene.pixel_scale, max_steps=48)
+            pred = lunar_lambert_reflectance(nrm, nn_res.albedo_refined, scene.test_sun_vecs, scene.test_view_vecs) * vis
+            num = (pred * scene.test_images).sum(dim=(1, 2), keepdim=True)
+            den = (pred * pred).sum(dim=(1, 2), keepdim=True).clamp(min=1e-8)
+            mse = float(((pred * (num / den) - scene.test_images) ** 2).mean().item())
+            peak = float(scene.test_images.max().item())
+            relight_psnr = float(10.0 * torch.log10(torch.tensor((peak * peak) / max(mse, 1e-10))).item())
 
-    uq_res = solve_ensemble_uq(
-        model_factory=_factory,
-        scene=scene,
-        config=cfg,
-        num_members=ensemble_size,
-        dirichlet_alpha=1.5,
-        prior_perturb_std=0.12 if geo.has_reference_dtm else 0.05,
-        seed=seed,
-        model_name=f"{slug}Ensemble",
-        verbose=verbose,
-    )
+        uq_res = EnsembleUQResult(
+            height_mean=nn_res.height_refined,
+            height_std=nn_res.sigma_neural,
+            albedo_mean=nn_res.albedo_refined,
+            albedo_std=torch.zeros_like(nn_res.albedo_refined),
+            member_heights=nn_res.height_refined.unsqueeze(0),
+            member_results=[],
+            metrics={
+                "relight_psnr_db": relight_psnr,
+                "uq_mean_std_m": float(nn_res.sigma_neural.mean().item()),
+                "neural_time_ms": nn_res.neural_time_sec * 1000.0,
+                "refine_time_sec": nn_res.refine_time_sec,
+            },
+            elapsed_sec=nn_res.neural_time_sec + nn_res.refine_time_sec,
+        )
+        if verbose:
+            print(
+                f"Neural Prior ({'instant' if instant_neural else f'hybrid+{ref_steps} steps'}): "
+                f"neural={nn_res.neural_time_sec*1000:.0f} ms, refine={nn_res.refine_time_sec:.2f} s, "
+                f"Relight PSNR={relight_psnr:.2f} dB"
+            )
+    else:
+        def _factory(base_h: torch.Tensor, member_seed: int) -> MultiResHeightAlbedoGrid:
+            torch.manual_seed(member_seed)
+            return MultiResHeightAlbedoGrid(base_height=base_h, init_albedo=init_alb, min_res=16)
+
+        uq_res = solve_ensemble_uq(
+            model_factory=_factory,
+            scene=scene,
+            config=cfg,
+            num_members=ensemble_size,
+            dirichlet_alpha=1.5,
+            prior_perturb_std=0.12 if geo.has_reference_dtm else 0.05,
+            seed=seed,
+            model_name=f"{slug}Ensemble",
+            verbose=verbose,
+        )
 
     dem_tif = export_geotiff(uq_res.height_mean, out_dir / f"{slug}_dem.tif", geo=geo, pixel_scale=scene.pixel_scale)
     unc_tif = export_geotiff(uq_res.height_std, out_dir / f"{slug}_uncertainty.tif", geo=geo, pixel_scale=scene.pixel_scale)
@@ -256,6 +325,12 @@ def reconstruct_coordinates(
     )
     actual_lat = geo.center_lat if geo.center_lat is not None else lat
     actual_lon = geo.center_lon if geo.center_lon is not None else lon_360
+    th_map = compute_local_thermal_map(
+        uq_res.height_mean.detach().cpu(), pixel_scale=scene.pixel_scale, lat_deg=actual_lat, albedo=uq_res.albedo_mean.detach().cpu(), n_az=16
+    )
+    dte_map = compute_dte_visibility_map(
+        uq_res.height_mean.detach().cpu(), pixel_scale=scene.pixel_scale, lat_deg=actual_lat, lon_deg=actual_lon
+    )
     viewer_path = export_interactive_viewer(
         uq_res.height_mean,
         uq_res.albedo_mean,
@@ -263,6 +338,9 @@ def reconstruct_coordinates(
         pixel_scale=scene.pixel_scale,
         uncertainty=uq_res.height_std,
         hazard_score=haz.ucb_slope_deg,
+        prior_height=scene.height_lola,
+        temp_max_k=th_map.temp_max_k,
+        dte_vis=dte_map,
         title=f"LunarSFS — {geo.site_name}",
         subtitle=f"Center ({actual_lat:+.4f}°, {actual_lon:.4f}°E) · {scene.pixel_scale:.2f} m/px Real NASA LROC NAC",
     )

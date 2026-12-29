@@ -230,6 +230,8 @@ def export_multisite_demo(
                 "metricsLine": str(s.get("metrics_line", "")),
                 "priorLabel": str(s.get("prior_label", "NASA LOLA Prior")),
                 "isPsr": is_psr,
+                "latDeg": float(s.get("lat_deg", -89.67 if is_psr else 20.19)),
+                "lonDeg": float(s.get("lon_deg", 129.78 if is_psr else 30.77)),
                 "defaultAz": float(s.get("default_az", 255.0)),
                 "defaultEl": float(s.get("default_el", 18.0)),
                 "defaultExag": float(s.get("default_exag", 1.8)),
@@ -634,6 +636,24 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
 
       <div class="section-box">
         <div class="section-title">
+          <span>Artemis Mission Ops Clock (UTC)</span>
+          <span id="evaEarthBadge" style="font-size:10px; font-weight:700; color:#4ade80;">READY</span>
+        </div>
+        <div class="row-2" style="align-items:center;">
+          <input id="evaDateInput" type="date" value="2027-09-15" style="background:#141c2b; color:#e9eff8; border:1px solid #222e44; border-radius:7px; padding:5px 7px; font-size:11.3px; width:100%;" />
+          <button class="ctrl-btn" id="playEvaBtn">▶ Play 7-Day EVA</button>
+        </div>
+        <div class="ctrl-group">
+          <label><span id="evaClockUtc">2027-09-15 00:00 UTC</span><strong id="evaHourVal">T+0h</strong></label>
+          <input id="evaHourSlider" type="range" min="0" max="168" step="1" value="0" />
+        </div>
+        <div id="evaEphemLine" style="font-family: ui-monospace, monospace; font-size:10.6px; color:#9ecbff; line-height:1.45;">
+          Pick date or scrub 7-day EVA clock for real Sun &amp; Earth ephemeris
+        </div>
+      </div>
+
+      <div class="section-box">
+        <div class="section-title">
           <span>Artemis Rover Simulator (A*)</span>
           <span id="routeStepHint" style="font-size:10.5px; color:#94a3b8; text-transform:none;">Ready</span>
         </div>
@@ -643,7 +663,11 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
         </div>
         <div class="row-2">
           <button class="ctrl-btn" id="presetRouteBtn">Demo Traverse</button>
+          <button class="ctrl-btn" id="loopRouteBtn">↺ Sample Loop</button>
+        </div>
+        <div class="row-2">
           <button class="ctrl-btn" id="clearRouteBtn">Clear Route</button>
+          <button class="ctrl-btn" id="artemisWindowBtn">Artemis III Date</button>
         </div>
         <div class="ctrl-group">
           <label><span>Max Rover Slope Limit</span><strong id="maxSlopeVal">15.0°</strong></label>
@@ -1673,6 +1697,169 @@ function recomputeRouteIfReady() {{
   }}
 }}
 
+function planMultiWaypointRoute(s, waypointsUV, maxSlopeDeg) {{
+  if (!waypointsUV || waypointsUV.length < 2) return null;
+  const allPts = [];
+  for (let w = 0; w < waypointsUV.length - 1; w++) {{
+    const dUV = Math.hypot(waypointsUV[w + 1][0] - waypointsUV[w][0], waypointsUV[w + 1][1] - waypointsUV[w][1]);
+    if (dUV < 0.02) continue;
+    const leg = planRoverRoute(s, waypointsUV[w], waypointsUV[w + 1], maxSlopeDeg);
+    if (!leg) return null;
+    for (let i = (allPts.length === 0 ? 0 : 1); i < leg.samples.length; i++) {{
+      allPts.push([leg.samples[i].u, leg.samples[i].v]);
+    }}
+  }}
+  if (allPts.length < 2) return null;
+  // Re-evaluate cumulative VIPER/LTV power, thermal & DTE budget continuously along full loop
+  const W = s.W, H = s.H, scale = s.pixelScale;
+  const MASS_KG = 450.0, G_MOON = 1.625, C_RR = 0.08, DRIVE_EFF = 0.65;
+  const V_CRUISE = 0.22, BATT_WH = 1800.0, P_AVIONICS = 115.0, P_HEATER = 125.0, P_SOLAR_MAX = 360.0;
+  const samples = [];
+  let totalDist = 0, climb = 0, maxSlope = 0, sumSolar = 0, sumUnc = 0, sumDte = 0;
+  let battWh = BATT_WH, minBattSoc = 100.0, coldSoakSec = 0.0, totalTimeSec = 0.0;
+  let minTempK = 1e9, coldTrapSteps = 0;
+  for (let i = 0; i < allPts.length; i++) {{
+    const [u, v] = allPts[i];
+    const c = Math.max(0, Math.min(W - 1, Math.round(u * (W - 1))));
+    const r = Math.max(0, Math.min(H - 1, Math.round(v * (H - 1))));
+    const idx = r * W + c;
+    const elev = s.hArr[idx], slope = s.hzArr[idx], unc = s.uArr[idx], tempK = s.tArr[idx];
+    const dte = s.dArr[idx] * 100.0;
+    const solar = s.isPsr ? 0.0 : (s.solarArr ? s.solarArr[idx] * 100.0 : 50.0);
+    if (i > 0) {{
+      const ds = Math.hypot((u - allPts[i - 1][0]) * (W - 1) * scale, (v - allPts[i - 1][1]) * (H - 1) * scale);
+      totalDist += ds;
+      const dh = elev - samples[i - 1].elev;
+      if (dh > 0) climb += dh;
+      const vStep = V_CRUISE * Math.max(0.45, 1.0 - slope / 35.0);
+      const dtSec = ds / vStep;
+      totalTimeSec += dtSec;
+      const sinTh = Math.max(0.0, dh / Math.max(ds, 1e-4));
+      const pDrive = ((C_RR * MASS_KG * G_MOON + MASS_KG * G_MOON * sinTh) * vStep) / DRIVE_EFF;
+      const pHeat = tempK < 120.0 ? P_HEATER : (tempK < 180.0 ? 40.0 : 0.0);
+      battWh = Math.max(0.0, Math.min(BATT_WH, battWh + ((P_SOLAR_MAX * (solar / 100.0) - (P_AVIONICS + pDrive + pHeat)) * dtSec) / 3600.0));
+      if (tempK < 110.0) coldSoakSec += dtSec;
+    }}
+    const battSoc = (battWh / BATT_WH) * 100.0;
+    if (battSoc < minBattSoc) minBattSoc = battSoc;
+    if (slope > maxSlope) maxSlope = slope;
+    if (tempK < minTempK) minTempK = tempK;
+    if (tempK < 110.0) coldTrapSteps++;
+    sumSolar += solar; sumUnc += unc; sumDte += dte;
+    samples.push({{ u, v, dist: totalDist, elev, slope, unc, solar, tempK, dte, battSoc }});
+  }}
+  return {{
+    samples, totalDist, climb, maxSlope,
+    avgSolar: sumSolar / samples.length, avgDte: sumDte / samples.length,
+    meanUnc: sumUnc / samples.length, durationMin: totalTimeSec / 60.0,
+    coldSoakMin: coldSoakSec / 60.0, endBattSoc: samples[samples.length - 1].battSoc,
+    minBattSoc, minTempK, coldTrapPct: (coldTrapSteps / samples.length) * 100.0,
+    startUV: allPts[0], goalUV: allPts[allPts.length - 1],
+  }};
+}}
+
+// --- Pure-JS Meeus / Cassini Lunar Sun & Earth Optical Libration Ephemeris ---
+function computeLunarEphemeris(utcMs, latDeg, lonDeg) {{
+  const jd = utcMs / 86400000.0 + 2440587.5;
+  const T = (jd - 2451545.0) / 36525.0;
+  const d2r = Math.PI / 180.0, r2d = 180.0 / Math.PI;
+  const L0 = (280.46646 + 36000.76983 * T) % 360.0;
+  const M = (357.52911 + 35999.05029 * T) % 360.0;
+  const C = 1.914602 * Math.sin(M * d2r) + 0.019993 * Math.sin(2 * M * d2r);
+  const sunLon = (L0 + C) % 360.0;
+  const Lp = (218.31645 + 481267.88123 * T) % 360.0;
+  const D = (297.85019 + 445267.11140 * T) % 360.0;
+  const Mp = (134.96340 + 477198.86751 * T) % 360.0;
+  const F = (93.27210 + 483202.01752 * T) % 360.0;
+  const Om = (125.04452 - 1934.13626 * T) % 360.0;
+
+  // Sub-solar selenographic lat/lon
+  const subSunLat = 1.54242 * Math.sin((sunLon - Om) * d2r);
+  const subSunLon = ((sunLon - Lp - 180.0 + 540.0) % 360.0) - 180.0;
+
+  // Optical Earth libration (sub-Earth selenographic lat/lon)
+  const libLon = -6.2888 * Math.sin(Mp * d2r) - 1.2740 * Math.sin((2 * D - Mp) * d2r) - 0.6583 * Math.sin(2 * D * d2r);
+  const libLat = -6.68 * Math.sin(F * d2r);
+
+  function toAzEl(tLatDeg, tLonDeg) {{
+    const p = latDeg * d2r, l = lonDeg * d2r, ps = tLatDeg * d2r, ls = tLonDeg * d2r;
+    const dl = ls - l;
+    const e = Math.cos(ps) * Math.sin(dl);
+    const n = Math.cos(p) * Math.sin(ps) - Math.sin(p) * Math.cos(ps) * Math.cos(dl);
+    const u = Math.sin(p) * Math.sin(ps) + Math.cos(p) * Math.cos(ps) * Math.cos(dl);
+    return {{
+      az: ((Math.atan2(e, n) * r2d) + 360.0) % 360.0,
+      el: Math.asin(Math.max(-1.0, Math.min(1.0, u))) * r2d,
+    }};
+  }}
+  return {{ sun: toAzEl(subSunLat, subSunLon), earth: toAzEl(libLat, libLon) }};
+}}
+
+function applyMissionClock() {{
+  const s = DECODED[activeIdx];
+  const dateStr = document.getElementById("evaDateInput").value || "2027-09-15";
+  const hrs = parseFloat(document.getElementById("evaHourSlider").value);
+  const baseMs = Date.parse(dateStr + "T00:00:00Z");
+  const curMs = baseMs + hrs * 3600000.0;
+  const iso = new Date(curMs).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  document.getElementById("evaClockUtc").textContent = iso;
+  document.getElementById("evaHourVal").textContent = `T+${{hrs.toFixed(0)}}h`;
+
+  const ep = computeLunarEphemeris(curMs, s.latDeg, s.lonDeg);
+  azSlider.value = ep.sun.az.toFixed(1);
+  // Clamp GPU shading elevation to >= 2.0 deg when Sun is grazing/below horizon so terrain stays inspectable
+  elSlider.value = Math.max(2.0, Math.min(75.0, ep.sun.el)).toFixed(1);
+
+  const dteMax = s.d.max;
+  const earthUp = ep.earth.el > 0.2 && !s.isPsr && dteMax > 0.05;
+  const badge = document.getElementById("evaEarthBadge");
+  if (earthUp) {{
+    badge.textContent = "🟢 DIRECT EARTH";
+    badge.style.color = "#4ade80";
+  }} else {{
+    badge.textContent = "🔴 RELAY REQ.";
+    badge.style.color = "#f87171";
+  }}
+  const sunNote = s.isPsr ? "PSR (wall bounce)" : (ep.sun.el > 0 ? `+${{ep.sun.el.toFixed(1)}}°` : `${{ep.sun.el.toFixed(1)}}° (night)`);
+  document.getElementById("evaEphemLine").textContent =
+    `Sun az ${{ep.sun.az.toFixed(0)}}° / el ${{sunNote}} · Earth az ${{ep.earth.az.toFixed(0)}}° / el ${{ep.earth.el >= 0 ? "+" : ""}}${{ep.earth.el.toFixed(1)}}°`;
+  render();
+}}
+
+function loadSampleReturnLoop() {{
+  const s = DECODED[activeIdx];
+  const spanW = s.W * s.pixelScale, spanH = s.H * s.pixelScale;
+  const m = s.roverMission;
+  const aUV = m ? [Math.max(0.05, Math.min(0.95, m.start[0] / spanW)), Math.max(0.05, Math.min(0.95, m.start[1] / spanH))] : [0.18, 0.78];
+  const bUV = m ? [Math.max(0.05, Math.min(0.95, m.goal[0] / spanW)), Math.max(0.05, Math.min(0.95, m.goal[1] / spanH))] : [0.78, 0.24];
+  // Pick a distinct intermediate science waypoint C (at least 0.16 UV away from both A and B!)
+  const midU = 0.5 * (aUV[0] + bUV[0]), midV = 0.5 * (aUV[1] + bUV[1]);
+  const dx = bUV[0] - aUV[0], dy = bUV[1] - aUV[1];
+  const dl = Math.hypot(dx, dy) || 1.0;
+  let cUV = [
+    Math.max(0.10, Math.min(0.90, midU - (dy / dl) * 0.24)),
+    Math.max(0.10, Math.min(0.90, midV + (dx / dl) * 0.24)),
+  ];
+  if (s.landmarks && s.landmarks.length > 0) {{
+    for (const lm of s.landmarks) {{
+      const lu = Math.max(0.06, Math.min(0.94, lm.east_m / spanW));
+      const lv = Math.max(0.06, Math.min(0.94, lm.south_m / spanH));
+      if (Math.hypot(lu - aUV[0], lv - aUV[1]) > 0.16 && Math.hypot(lu - bUV[0], lv - bUV[1]) > 0.16) {{
+        cUV = [lu, lv];
+        break;
+      }}
+    }}
+  }}
+  pickStartUV = aUV;
+  pickGoalUV = bUV;
+  const maxLim = parseFloat(maxSlopeSlider.value);
+  currentRoute = planMultiWaypointRoute(s, [aUV, bUV, cUV, aUV], maxLim);
+  roverProgress = 0.0;
+  routeStepHint.textContent = currentRoute ? `Loop ${{currentRoute.totalDist.toFixed(0)}} m (A→B→C→A)` : "No loop";
+  updateRouteMetricsUI();
+  render();
+}}
+
 function loadDemoRoute() {{
   const s = DECODED[activeIdx];
   const m = s.roverMission;
@@ -2260,8 +2447,19 @@ document.getElementById("resetCamBtn").addEventListener("click", () => {{
 const animSunBtn = document.getElementById("animSunBtn");
 const animCamBtn = document.getElementById("animCamBtn");
 const driveRoverBtn = document.getElementById("driveRoverBtn");
+const playEvaBtn = document.getElementById("playEvaBtn");
+let playingEva = false;
 
-function anyAnim() {{ return animSun || animCam || drivingRover; }}
+document.getElementById("loopRouteBtn").addEventListener("click", loadSampleReturnLoop);
+document.getElementById("artemisWindowBtn").addEventListener("click", () => {{
+  document.getElementById("evaDateInput").value = "2027-09-15";
+  document.getElementById("evaHourSlider").value = "12";
+  applyMissionClock();
+}});
+document.getElementById("evaDateInput").addEventListener("change", applyMissionClock);
+document.getElementById("evaHourSlider").addEventListener("input", applyMissionClock);
+
+function anyAnim() {{ return animSun || animCam || drivingRover || playingEva; }}
 function loop() {{
   if (!anyAnim()) return;
   if (animSun) azSlider.value = ((parseFloat(azSlider.value) + 0.7) % 360.0).toFixed(1);
@@ -2271,9 +2469,24 @@ function loop() {{
     if (roverProgress >= 1.0) roverProgress = 0.0;
     drawProfileChart();
   }}
+  if (playingEva) {{
+    const hs = document.getElementById("evaHourSlider");
+    hs.value = ((parseFloat(hs.value) + 0.35) % 168.0).toFixed(2);
+    applyMissionClock();
+    requestAnimationFrame(loop);
+    return;
+  }}
   render();
   requestAnimationFrame(loop);
 }}
+
+playEvaBtn.addEventListener("click", () => {{
+  const was = anyAnim();
+  playingEva = !playingEva;
+  playEvaBtn.classList.toggle("solar-active", playingEva);
+  playEvaBtn.textContent = playingEva ? "⏸ Pause EVA" : "▶ Play 7-Day EVA";
+  if (!was && anyAnim()) requestAnimationFrame(loop);
+}});
 
 animSunBtn.addEventListener("click", () => {{
   const was = anyAnim();

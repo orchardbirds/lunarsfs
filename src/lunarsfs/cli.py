@@ -507,6 +507,9 @@ def _run_reconstruct(args: argparse.Namespace) -> None:
         steps=args.steps,
         ensemble_size=args.ensemble_size,
         snap_nearest=args.snap_nearest,
+        fast_neural=args.fast,
+        instant_neural=args.instant,
+        neural_checkpoint=args.neural_ckpt,
         data_dir=args.data_dir,
         output_dir=args.output,
         seed=args.seed,
@@ -658,6 +661,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="If exact coordinates lack a NAC_PHO stack, snap automatically to the nearest NASA stack.",
     )
+    rec.add_argument(
+        "--fast",
+        action="store_true",
+        help="Use SolarConditionedUNet neural prior + fast 35-step hybrid physics refinement (~5x faster).",
+    )
+    rec.add_argument(
+        "--instant",
+        action="store_true",
+        help="Pure single-pass zero-shot SolarConditionedUNet inference (<0.2 s, no iterative refinement).",
+    )
+    rec.add_argument("--neural-ckpt", type=str, default=None, help="Optional path to SolarConditionedUNet .pt weights.")
     rec.add_argument("--data-dir", type=str, default=None, help="Cache directory for streamed NASA cutouts.")
     rec.add_argument("--output", type=str, default=None, help="Output directory for GeoTIFF/.glb/WebGL artifacts.")
     rec.add_argument("--seed", type=int, default=42)

@@ -1,6 +1,13 @@
 """Differentiable planetary surface physics: normals, reflectance, shadows, thermal & DTE."""
 
 from lunarsfs.physics.normals import height_to_normals, sun_vector_from_az_el
+from lunarsfs.physics.planets import (
+    PLANET_CATALOG,
+    PlanetConfig,
+    compute_planetary_thermal_map,
+    get_planet_config,
+    list_supported_planets,
+)
 from lunarsfs.physics.reflectance import (
     hapke_reflectance,
     lambert_reflectance,
@@ -33,4 +40,9 @@ __all__ = [
     "compute_polar_psr_thermal_map",
     "compute_sky_view_factor",
     "water_ice_sublimation_rate_mm_gyr",
+    "PLANET_CATALOG",
+    "PlanetConfig",
+    "compute_planetary_thermal_map",
+    "get_planet_config",
+    "list_supported_planets",
 ]

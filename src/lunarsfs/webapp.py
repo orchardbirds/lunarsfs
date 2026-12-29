@@ -121,6 +121,7 @@ class _JobStore:
                 steps = int(params.get("steps", 160))
                 ens = int(params.get("ensemble_size", 2))
                 snap = bool(params.get("snap_nearest", True))
+                fast_nn = bool(params.get("fast_neural", False))
                 name = params.get("name") or None
                 job_out = self.work_root / "outputs" / f"web_{job_id}"
                 job_data = self.work_root / "data" / f"web_{job_id}"
@@ -143,6 +144,7 @@ class _JobStore:
                         steps=steps,
                         ensemble_size=ens,
                         snap_nearest=snap,
+                        fast_neural=fast_nn,
                         data_dir=job_data,
                         output_dir=job_out,
                         verbose=True,
@@ -301,6 +303,10 @@ def _build_app_html() -> str:
       <label class="check-row">
         <input id="snapCheck" type="checkbox" checked />
         <span>Auto-snap to nearest NASA NAC_PHO stack if exact coordinates have no overlap</span>
+      </label>
+      <label class="check-row">
+        <input id="fastNeuralCheck" type="checkbox" checked />
+        <span>⚡ Fast Neural Prior (SolarConditionedUNet + 35-step hybrid refinement, ~5× faster)</span>
       </label>
       <div class="btn-row">
         <button class="btn" id="probeBtn">Check NASA Coverage</button>
@@ -477,6 +483,7 @@ runBtn.addEventListener("click", async () => {{
     steps: parseInt(document.getElementById("stepsInput").value, 10),
     ensemble_size: parseInt(document.getElementById("ensInput").value, 10),
     snap_nearest: document.getElementById("snapCheck").checked,
+    fast_neural: document.getElementById("fastNeuralCheck").checked,
   }};
   const res = await fetch("/api/reconstruct", {{
     method: "POST",
