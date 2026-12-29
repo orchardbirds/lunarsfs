@@ -292,7 +292,10 @@ def fetch_pgda_south_pole_region(
         CURL_CA_BUNDLE=certifi.where(),
         GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
         CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF",
-        GDAL_HTTP_MAX_RETRY="4",
+        CPL_VSIL_CURL_USE_HEAD="NO",
+        GDAL_HTTP_VERSION="1.1",
+        GDAL_HTTP_TIMEOUT="45",
+        GDAL_HTTP_MAX_RETRY="6",
         GDAL_HTTP_RETRY_DELAY="2",
         GDAL_HTTP_MULTIRANGE="NO",
         GDAL_HTTP_MERGE_CONSECUTIVE_RANGES="YES",
@@ -303,68 +306,102 @@ def fetch_pgda_south_pole_region(
         'PRIMEM["Reference_Meridian",0],UNIT["degree",0.0174532925199433]]'
     )
 
-    with gdal_env, rasterio.open("/vsicurl/" + LOLA_10M_SP_URL) as lola_src:
-        sp_crs = lola_src.crs
-        sp_crs_wkt = sp_crs.to_wkt()
-        xs, ys = transform(moon_geog, sp_crs, [lon_deg % 360.0], [lat_deg])
-        cx, cy = float(xs[0]), float(ys[0])
+    def _retry(fn, label: str, attempts: int = 4):
+        last_exc: Exception | None = None
+        for att in range(1, attempts + 1):
+            try:
+                return fn(att)
+            except Exception as exc:
+                last_exc = exc
+                if att < attempts:
+                    time.sleep(1.5 * att)
+        raise RuntimeError(f"PGDA {label} read failed after {attempts} attempts: {last_exc}") from last_exc
 
-        half = 0.5 * size_px * pixel_scale_m
-        left, right = cx - half, cx + half
-        bottom, top = cy - half, cy + half
-        tf = from_bounds(left, bottom, right, top, size_px, size_px)
+    def _read_lola(_att: int):
+        with gdal_env, rasterio.open("/vsicurl/" + LOLA_10M_SP_URL) as lola_src:
+            s_crs = lola_src.crs
+            s_wkt = s_crs.to_wkt()
+            xs, ys = transform(moon_geog, s_crs, [lon_deg % 360.0], [lat_deg])
+            cx_l, cy_l = float(xs[0]), float(ys[0])
+            half = 0.5 * size_px * pixel_scale_m
+            l_b, r_b = cx_l - half, cx_l + half
+            b_b, t_b = cy_l - half, cy_l + half
+            tf_l = from_bounds(l_b, b_b, r_b, t_b, size_px, size_px)
+            win_f = window_from_bounds(l_b, b_b, r_b, t_b, transform=lola_src.transform)
+            win_int = Window(
+                int(math.floor(win_f.col_off)) - 2,
+                int(math.floor(win_f.row_off)) - 2,
+                int(math.ceil(win_f.width)) + 4,
+                int(math.ceil(win_f.height)) + 4,
+            )
+            raw = lola_src.read(1, window=win_int, boundless=True, fill_value=0).astype(np.float32)
+            valid = np.isfinite(raw) & (raw > -1e20) & (raw < 1e20)
+            if not np.all(valid):
+                fill_val = float(np.median(raw[valid])) if np.any(valid) else 0.0
+                raw = np.where(valid, raw, fill_val)
+            t_raw = torch.from_numpy(raw)[None, None]
+            dem_l = F.interpolate(t_raw, size=(size_px, size_px), mode="bicubic", align_corners=True)[0, 0].numpy().astype(np.float32)
+            return s_crs, s_wkt, cx_l, cy_l, l_b, b_b, r_b, t_b, tf_l, dem_l
 
-        win_f = window_from_bounds(left, bottom, right, top, transform=lola_src.transform)
-        win_int = Window(
-            int(math.floor(win_f.col_off)) - 2,
-            int(math.floor(win_f.row_off)) - 2,
-            int(math.ceil(win_f.width)) + 4,
-            int(math.ceil(win_f.height)) + 4,
-        )
-        raw = lola_src.read(1, window=win_int, boundless=True, fill_value=0).astype(np.float32)
-        valid = np.isfinite(raw) & (raw > -1e20) & (raw < 1e20)
-        if not np.all(valid):
-            fill_val = float(np.median(raw[valid])) if np.any(valid) else 0.0
-            raw = np.where(valid, raw, fill_val)
-        t_raw = torch.from_numpy(raw)[None, None]
-        dem = F.interpolate(t_raw, size=(size_px, size_px), mode="bicubic", align_corners=True)[0, 0].numpy().astype(np.float32)
+    sp_crs, sp_crs_wkt, cx, cy, left, bottom, right, top, tf, dem = _retry(_read_lola, "LOLA 10m")
 
     datum_offset_m = float(np.mean(dem))
     dem_rel = (dem - datum_offset_m).astype(np.float32)
 
-    with gdal_env, rasterio.open("/vsicurl/" + LOLA_PSR_SP_URL) as psr_src:
-        p_bounds = transform_bounds(sp_crs, psr_src.crs, left, bottom, right, top)
-        p_win = window_from_bounds(*p_bounds, transform=psr_src.transform)
-        psr_raw = psr_src.read(
-            1,
-            window=p_win,
-            out_shape=(size_px, size_px),
-            resampling=Resampling.nearest,
-            boundless=True,
-            fill_value=0,
-        )
+    def _read_psr(_att: int):
+        with gdal_env, rasterio.open("/vsicurl/" + LOLA_PSR_SP_URL) as psr_src:
+            p_bounds = transform_bounds(sp_crs, psr_src.crs, left, bottom, right, top)
+            p_win_f = window_from_bounds(*p_bounds, transform=psr_src.transform)
+            p_win_int = Window(
+                int(math.floor(p_win_f.col_off)),
+                int(math.floor(p_win_f.row_off)),
+                max(2, int(math.ceil(p_win_f.width))),
+                max(2, int(math.ceil(p_win_f.height))),
+            )
+            raw_p = psr_src.read(
+                1,
+                window=p_win_int,
+                boundless=True,
+                fill_value=0,
+            ).astype(np.float32)
+            return F.interpolate(torch.from_numpy(raw_p)[None, None], size=(size_px, size_px), mode="nearest")[0, 0].numpy()
+
+    psr_raw = _retry(_read_psr, "LPSR 20m")
     psr_mask = psr_raw > 0
 
     m_half = 0.5 * macro_extent_m
     m_left, m_right = cx - m_half, cx + m_half
     m_bottom, m_top = cy - m_half, cy + m_half
     macro_scale = macro_extent_m / float(macro_size_px)
-    with gdal_env, rasterio.open("/vsicurl/" + LOLA_60M_SP_URL) as mac_src:
-        mw_f = window_from_bounds(m_left, m_bottom, m_right, m_top, transform=mac_src.transform)
-        mw_int = Window(
-            int(math.floor(mw_f.col_off)),
-            int(math.floor(mw_f.row_off)),
-            max(4, int(math.ceil(mw_f.width))),
-            max(4, int(math.ceil(mw_f.height))),
-        )
-        mac_raw = mac_src.read(
-            1,
-            window=mw_int,
-            out_shape=(macro_size_px, macro_size_px),
-            resampling=Resampling.bilinear,
-            boundless=True,
-            fill_value=0,
-        ).astype(np.float32)
+
+    def _read_macro(att: int):
+        # On attempts >= 2, bypass GDAL overview tiling by reading at full 60m window and resizing in PyTorch.
+        with gdal_env, rasterio.open("/vsicurl/" + LOLA_60M_SP_URL) as mac_src:
+            mw_f = window_from_bounds(m_left, m_bottom, m_right, m_top, transform=mac_src.transform)
+            mw_int = Window(
+                int(math.floor(mw_f.col_off)),
+                int(math.floor(mw_f.row_off)),
+                max(4, int(math.ceil(mw_f.width))),
+                max(4, int(math.ceil(mw_f.height))),
+            )
+            if att == 1:
+                return mac_src.read(
+                    1,
+                    window=mw_int,
+                    out_shape=(macro_size_px, macro_size_px),
+                    resampling=Resampling.bilinear,
+                    boundless=True,
+                    fill_value=0,
+                ).astype(np.float32)
+            raw_m = mac_src.read(1, window=mw_int, boundless=True, fill_value=0).astype(np.float32)
+            return F.interpolate(
+                torch.from_numpy(raw_m)[None, None],
+                size=(macro_size_px, macro_size_px),
+                mode="bilinear",
+                align_corners=True,
+            )[0, 0].numpy().astype(np.float32)
+
+    mac_raw = _retry(_read_macro, "LOLA 60m macro")
     m_valid = np.isfinite(mac_raw) & (mac_raw > -1e20) & (mac_raw < 1e20)
     if not np.all(m_valid):
         mac_raw = np.where(m_valid, mac_raw, datum_offset_m)
@@ -1058,6 +1095,13 @@ def analyze_artemis_deep_region(
             row_t.append(tmax_sub)
             row_d.append(dte_sub)
             row_s.append(sol_np)
+            done_sub = gr * grid + gc + 1
+            if verbose and (done_sub % grid == 0 or done_sub == grid * grid):
+                print(
+                    f"  [DeepAtlas {grid}×{grid}] {spec.title}: {done_sub}/{grid * grid} sub-tiles "
+                    f"({time.perf_counter() - t0:.0f}s elapsed)",
+                    flush=True,
+                )
         tmax_grid.append(row_t)
         dte_grid.append(row_d)
         solar_grid.append(row_s)
