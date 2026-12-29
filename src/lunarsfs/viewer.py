@@ -878,6 +878,11 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
           <label><span>Max Rover Slope Limit</span><strong id="maxSlopeVal">15.0°</strong></label>
           <input id="maxSlopeSlider" type="range" min="8" max="25" step="0.5" value="15" />
         </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:2px;">
+          <button class="ctrl-btn" id="exportGeojsonBtn" title="Download RFC 7946 GeoJSON traverse + waypoints for QGIS">⬇ GeoJSON</button>
+          <button class="ctrl-btn" id="exportGpxBtn" title="Download GPX 1.1 mission track + telemetry">⬇ GPX</button>
+          <button class="ctrl-btn" id="exportCsvBtn" title="Download waypoint telemetry CSV table">⬇ CSV</button>
+        </div>
       </div>
 
       <div class="row-2">
@@ -917,7 +922,17 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
       <span class="ml-step">3. Instant 3D Height Δh + Albedo + Uncertainty σ_z</span>
     </div>
     <div class="ml-toolbar">
-      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+        <select class="g-btn" id="mlPresetSelect" title="Pick a planetary site or run on the active 3D world" style="padding:5px 8px;cursor:pointer;">
+          <option value="active">🌍 Active 3D Site</option>
+          <option value="apollo11">🌕 Moon · Apollo 11 (0.4 m/px)</option>
+          <option value="shackleton">🌑 Moon · Shackleton PSR</option>
+          <option value="mars_jezero">🔴 Mars · Jezero Crater</option>
+          <option value="mercury_caloris">☿ Mercury · Caloris Rim</option>
+          <option value="ceres_occator">☄️ 1 Ceres · Occator Crater</option>
+          <option value="enceladus_damascus">⛲ Enceladus · Tiger Stripe</option>
+          <option value="pluto_sputnik">❄️ Pluto · Sputnik Planitia</option>
+        </select>
         <label class="ml-ctrl">
           <span>Sun Views K: <strong id="mlKVal" style="color:#e9d5ff;">1</strong></span>
           <input id="mlKSlider" type="range" min="1" max="4" step="1" value="1" />
@@ -930,8 +945,12 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
           <span>El: <strong id="mlElVal" style="color:#e9d5ff;">24°</strong></span>
           <input id="mlElSlider" type="range" min="10" max="45" step="2" value="24" />
         </label>
-        <label class="ml-upload-lbl" title="Run SolarConditionedUNet live on your own 2D crater photo!">
-          📁 Upload 2D Photo
+        <label class="ml-ctrl" id="mlCustomScaleWrap" style="display:none;">
+          <span>Photo Scale: <strong id="mlScaleVal" style="color:#e9d5ff;">2.0 m/px</strong></span>
+          <input id="mlScaleSlider" type="range" min="0.2" max="250" step="0.2" value="2.0" />
+        </label>
+        <label class="ml-upload-lbl" title="Upload or drag-and-drop your own Moon / Mars / telescope 2D crater photo!">
+          📁 Drop / Upload 2D Photo
           <input id="mlPhotoUpload" type="file" accept="image/*" style="display:none;" />
         </label>
         <button class="g-btn" id="mlClearUploadBtn" style="display:none;">Use Active Site</button>
@@ -939,6 +958,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="ml-btn" id="mlRunBtn">▶ Run Neural Network In Browser</button>
         <button class="ml-btn-sec" id="mlPush3dBtn" disabled>✨ Orbit Live ML Output in 3D</button>
+        <button class="ml-btn-sec" id="mlExportAscBtn" disabled title="Download browser-predicted 3D heightmap as Esri ASCII Grid (.asc) for QGIS / Blender">⬇ ML DEM (.asc)</button>
       </div>
     </div>
     <div class="ml-grid">
@@ -2691,6 +2711,156 @@ routePickBtn.addEventListener("click", () => {{
 }});
 
 document.getElementById("presetRouteBtn").addEventListener("click", loadDemoRoute);
+
+// --- Exportable Rover Mission Plans (GeoJSON / GPX / CSV) across all 18 Solar System worlds ---
+const PLANET_RADIUS_KM = {{
+  moon: 1737.4, mercury: 2439.7, mars: 3389.5, phobos: 11.27,
+  ceres: 469.7, vesta: 262.7, pluto: 1188.3, charon: 606.0,
+  europa: 1560.8, ganymede: 2634.1, callisto: 2410.3, io: 1821.6,
+  enceladus: 252.1, mimas: 198.2, iapetus: 734.5, rhea: 763.8, dione: 561.4, tethys: 531.1,
+}};
+
+function uvToPlanetLatLon(s, u, v) {{
+  const body = s.body || "moon";
+  const rM = (PLANET_RADIUS_KM[body] || 1737.4) * 1000.0;
+  const eastM = (u - 0.5) * (s.W - 1) * s.pixelScale;
+  const northM = (0.5 - v) * (s.H - 1) * s.pixelScale;
+  const latDeg = Math.max(-89.99, Math.min(89.99, s.latDeg + (northM / rM) * (180.0 / Math.PI)));
+  const cosLat = Math.max(0.04, Math.cos(s.latDeg * Math.PI / 180.0));
+  const lon360 = (((s.lonDeg + (eastM / (rM * cosLat)) * (180.0 / Math.PI)) % 360.0) + 360.0) % 360.0;
+  const lon180 = ((lon360 + 180.0) % 360.0) - 180.0;
+  return {{ latDeg, lon360, lon180, eastM: u * (s.W - 1) * s.pixelScale, southM: v * (s.H - 1) * s.pixelScale }};
+}}
+
+function buildMissionGeoJSON(s, route) {{
+  const body = s.body || "moon";
+  const coords = [];
+  let coldestIdx = 0, steepestIdx = 0;
+  route.samples.forEach((p, idx) => {{
+    const geo = uvToPlanetLatLon(s, p.u, p.v);
+    coords.push([Number(geo.lon180.toFixed(6)), Number(geo.latDeg.toFixed(6)), Number(p.elev.toFixed(2))]);
+    if (p.tempK < route.samples[coldestIdx].tempK) coldestIdx = idx;
+    if (p.slope > route.samples[steepestIdx].slope) steepestIdx = idx;
+  }});
+  const keyIndices = Array.from(new Set([0, coldestIdx, steepestIdx, route.samples.length - 1])).sort((a, b) => a - b);
+  const features = [
+    {{
+      type: "Feature",
+      geometry: {{ type: "LineString", coordinates: coords }},
+      properties: {{
+        name: `${{s.title}} Rover Traverse`,
+        planet: body,
+        site_key: s.key,
+        pixel_scale_m: Number(s.pixelScale.toFixed(2)),
+        total_distance_m: Number(route.totalDist.toFixed(1)),
+        elevation_gain_m: Number(route.climb.toFixed(1)),
+        max_slope_deg: Number(route.maxSlope.toFixed(2)),
+        min_temp_k: Number(route.minTempK.toFixed(1)),
+        min_battery_soc_pct: Number(route.minBattSoc.toFixed(1)),
+        end_battery_soc_pct: Number(route.endBattSoc.toFixed(1)),
+        avg_dte_pct: Number(route.avgDte.toFixed(1)),
+        avg_solar_pct: Number(route.avgSolar.toFixed(1)),
+        duration_min: Number(route.durationMin.toFixed(1)),
+        cold_soak_min: Number(route.coldSoakMin.toFixed(1)),
+        waypoints: route.samples.length,
+        generated_utc: new Date().toISOString(),
+        generator: "LunarSFS Planetary Rover Planner",
+      }},
+    }},
+  ];
+  keyIndices.forEach((idx) => {{
+    const p = route.samples[idx];
+    const geo = uvToPlanetLatLon(s, p.u, p.v);
+    const role = idx === 0 ? "Start Pad" : (idx === route.samples.length - 1 ? "Goal Target" : (idx === coldestIdx ? "Coldest Thermal Point" : "Steepest Hazard Point"));
+    features.push({{
+      type: "Feature",
+      geometry: {{ type: "Point", coordinates: [Number(geo.lon180.toFixed(6)), Number(geo.latDeg.toFixed(6)), Number(p.elev.toFixed(2))] }},
+      properties: {{
+        role, planet: body, dist_m: Number(p.dist.toFixed(1)),
+        east_m: Number(geo.eastM.toFixed(1)), south_m: Number(geo.southM.toFixed(1)),
+        elev_m: Number(p.elev.toFixed(2)), slope_deg: Number(p.slope.toFixed(2)),
+        temp_max_k: Number(p.tempK.toFixed(1)), battery_soc_pct: Number(p.battSoc.toFixed(1)),
+        dte_pct: Number(p.dte.toFixed(1)),
+      }},
+    }});
+  }});
+  return JSON.stringify({{ type: "FeatureCollection", name: `${{s.key}}_rover_mission`, features }}, null, 2);
+}}
+
+function buildMissionGPX(s, route) {{
+  const esc = (str) => String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const body = s.body || "moon";
+  const nowIso = new Date().toISOString();
+  const s0 = route.samples[0], sN = route.samples[route.samples.length - 1];
+  const g0 = uvToPlanetLatLon(s, s0.u, s0.v), gN = uvToPlanetLatLon(s, sN.u, sN.v);
+  const trkpts = route.samples.map((p, i) => {{
+    const g = uvToPlanetLatLon(s, p.u, p.v);
+    return `      <trkpt lat="${{g.latDeg.toFixed(6)}}" lon="${{g.lon180.toFixed(6)}}"><ele>${{p.elev.toFixed(2)}}</ele><desc>wp=${{i}} dist=${{p.dist.toFixed(1)}}m slope=${{p.slope.toFixed(1)}}deg T=${{p.tempK.toFixed(1)}}K SoC=${{p.battSoc.toFixed(0)}}% DTE=${{p.dte.toFixed(0)}}%</desc></trkpt>`;
+  }}).join("\\n");
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<gpx version="1.1" creator="LunarSFS" xmlns="http://www.topografix.com/GPX/1/1">`,
+    `  <metadata><name>${{esc(s.title)}} (${{esc(body)}})</name><desc>Distance ${{route.totalDist.toFixed(0)}} m · Max Slope ${{route.maxSlope.toFixed(1)}}° · Min Temp ${{route.minTempK.toFixed(0)}} K · Min Batt ${{route.minBattSoc.toFixed(0)}}%</desc><time>${{nowIso}}</time></metadata>`,
+    `  <wpt lat="${{g0.latDeg.toFixed(6)}}" lon="${{g0.lon180.toFixed(6)}}"><ele>${{s0.elev.toFixed(2)}}</ele><name>Start Pad</name></wpt>`,
+    `  <wpt lat="${{gN.latDeg.toFixed(6)}}" lon="${{gN.lon180.toFixed(6)}}"><ele>${{sN.elev.toFixed(2)}}</ele><name>Goal Target</name></wpt>`,
+    `  <trk><name>${{esc(s.title)}} A* Traverse</name><trkseg>`,
+    trkpts,
+    `    </trkseg></trk>`,
+    `</gpx>`,
+  ].join("\\n");
+}}
+
+function buildMissionCSV(s, route) {{
+  const body = s.body || "moon";
+  const safeTitle = String(s.title).replace(/,/g, " ");
+  const header = "wp_idx,planet,site,east_m,south_m,lat_deg,lon_deg,elev_m,uncertainty_m,slope_deg,temp_max_k,dte_pct,solar_pct,dist_m,battery_soc_pct";
+  const rows = route.samples.map((p, i) => {{
+    const g = uvToPlanetLatLon(s, p.u, p.v);
+    return `${{i}},${{body}},${{safeTitle}},${{g.eastM.toFixed(2)}},${{g.southM.toFixed(2)}},${{g.latDeg.toFixed(6)}},${{g.lon360.toFixed(6)}},${{p.elev.toFixed(2)}},${{p.unc.toFixed(2)}},${{p.slope.toFixed(2)}},${{p.tempK.toFixed(1)}},${{p.dte.toFixed(1)}},${{p.solar.toFixed(1)}},${{p.dist.toFixed(1)}},${{p.battSoc.toFixed(1)}}`;
+  }});
+  return [header, ...rows].join("\\n") + "\\n";
+}}
+
+function triggerTextDownload(filename, content, mimeType) {{
+  const blob = new Blob([content], {{ type: mimeType }});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}}
+
+function exportActiveMission(fmt) {{
+  if (!currentRoute) loadDemoRoute();
+  if (!currentRoute) {{ routeStepHint.textContent = "Plot a route first"; return; }}
+  const s = DECODED[activeIdx];
+  const slug = (s.key || "site").replace(/[^a-z0-9_-]/gi, "_");
+  if (fmt === "geojson") {{
+    triggerTextDownload(`lunarsfs_${{slug}}_mission.geojson`, buildMissionGeoJSON(s, currentRoute), "application/geo+json");
+  }} else if (fmt === "gpx") {{
+    triggerTextDownload(`lunarsfs_${{slug}}_mission.gpx`, buildMissionGPX(s, currentRoute), "application/gpx+xml");
+  }} else {{
+    triggerTextDownload(`lunarsfs_${{slug}}_mission.csv`, buildMissionCSV(s, currentRoute), "text/csv");
+  }}
+  routeStepHint.textContent = `✓ Exported ${{fmt.toUpperCase()}} (${{currentRoute.samples.length}} wpts)`;
+}}
+window._buildRoverExports = () => {{
+  if (!currentRoute) loadDemoRoute();
+  if (!currentRoute) return null;
+  const s = DECODED[activeIdx];
+  return {{
+    geojson: buildMissionGeoJSON(s, currentRoute),
+    gpx: buildMissionGPX(s, currentRoute),
+    csv: buildMissionCSV(s, currentRoute),
+  }};
+}};
+document.getElementById("exportGeojsonBtn").addEventListener("click", () => exportActiveMission("geojson"));
+document.getElementById("exportGpxBtn").addEventListener("click", () => exportActiveMission("gpx"));
+document.getElementById("exportCsvBtn").addEventListener("click", () => exportActiveMission("csv"));
+
 document.getElementById("clearRouteBtn").addEventListener("click", () => {{
   pickStartUV = null; pickGoalUV = null; currentRoute = null; drivingRover = false;
   document.getElementById("driveRoverBtn").classList.remove("rover-active");
@@ -3302,15 +3472,27 @@ if (ML_LAB_ENABLED) {{
     const mlStatus = document.getElementById("mlStatus");
     const mlRunBtn = document.getElementById("mlRunBtn");
     const mlPush3dBtn = document.getElementById("mlPush3dBtn");
+    const mlExportAscBtn = document.getElementById("mlExportAscBtn");
+    const mlPresetSelect = document.getElementById("mlPresetSelect");
     const mlKSlider = document.getElementById("mlKSlider");
     const mlAzSlider = document.getElementById("mlAzSlider");
     const mlElSlider = document.getElementById("mlElSlider");
+    const mlScaleSlider = document.getElementById("mlScaleSlider");
+    const mlCustomScaleWrap = document.getElementById("mlCustomScaleWrap");
     const mlUpload = document.getElementById("mlPhotoUpload");
     const mlClearUploadBtn = document.getElementById("mlClearUploadBtn");
+    const mlSection = document.getElementById("mlLabSection");
     const canIn = document.getElementById("mlCanInput");
     const canH = document.getElementById("mlCanHeight");
     const canA = document.getElementById("mlCanAlbedo");
     const canS = document.getElementById("mlCanSigma");
+
+    const PLANET_BOND_ALB = {{
+      moon: 0.12, mercury: 0.088, mars: 0.25, phobos: 0.071,
+      ceres: 0.034, vesta: 0.20, pluto: 0.58, charon: 0.35,
+      europa: 0.67, ganymede: 0.43, callisto: 0.22, io: 0.63,
+      enceladus: 0.81, mimas: 0.60, iapetus: 0.30, rhea: 0.65, dione: 0.63, tethys: 0.67,
+    }};
 
     let ortSession = null;
     let customPhotoArr = null;
@@ -3452,10 +3634,12 @@ if (ML_LAB_ENABLED) {{
       try {{
         const sess = await ensureSession();
         const s = DECODED[activeIdx];
+        const body = customPhotoArr ? "moon" : (s.body || "moon");
+        const bondAlb = PLANET_BOND_ALB[body] || 0.14;
         const K = customPhotoArr ? 1 : parseInt(mlKSlider.value, 10);
         const baseAz = parseFloat(mlAzSlider.value);
         const baseEl = parseFloat(mlElSlider.value);
-        const scale = customPhotoArr ? 1.0 : (s.pixelScale * (s.W / M));
+        const scale = customPhotoArr ? parseFloat(mlScaleSlider ? mlScaleSlider.value : "2.0") : (s.pixelScale * (s.W / M));
 
         // Build K diverse solar azimuths (e.g., 255°, 75°, 165°, 345° for K=4)
         const azOffsets = [0, 180, 90, 270];
@@ -3469,6 +3653,7 @@ if (ML_LAB_ENABLED) {{
         }}
 
         let hPrior, hRef = null, imagesK = [];
+        let transferRatio = 1.0;
         if (customPhotoArr) {{
           hPrior = new Float32Array(M * M); // Flat prior for user-uploaded photo
           imagesK = [customPhotoArr];
@@ -3476,9 +3661,13 @@ if (ML_LAB_ENABLED) {{
           hRef = resampleBilinear(s.hArr, s.H, s.W, M, M);
           hPrior = resampleBilinear(s.pArr, s.H, s.W, M, M);
           const aRef = resampleBilinear(s.aArr, s.H, s.W, M, M);
+          const medA = Math.max(0.03, medianOf(aRef));
+          transferRatio = 0.14 / medA; // Domain-adapt any of 18 worlds into lunar-trained U-Net reflectance
+          const aScaled = new Float32Array(M * M);
+          for (let i = 0; i < M * M; i++) aScaled[i] = Math.max(0.02, Math.min(0.45, aRef[i] * transferRatio));
           const nrmRef = computeNormalsAndSlope(hRef, M, scale);
           for (let k = 0; k < K; k++) {{
-            imagesK.push(renderLunarLambertJS(nrmRef, aRef, sunVecs[k], M));
+            imagesK.push(renderLunarLambertJS(nrmRef, aScaled, sunVecs[k], M));
           }}
         }}
 
@@ -3522,13 +3711,14 @@ if (ML_LAB_ENABLED) {{
         const aPred = new Float32Array(plane);
         const sPred = new Float32Array(plane);
         let dzSq = 0, sigSum = 0, dzMin = 1e9, dzMax = -1e9, sigMin = 1e9, sigMax = -1e9;
+        const invTransfer = 1.0 / Math.max(transferRatio, 0.05);
         for (let i = 0; i < plane; i++) {{
           const dz = pred[0 * plane + i] * scale;
           const da = pred[1 * plane + i];
           const sg = pred[2 * plane + i] * scale;
           dzM[i] = dz;
           hPred[i] = hPrior[i] + dz;
-          aPred[i] = Math.max(0.03, Math.min(0.45, 0.14 + da));
+          aPred[i] = Math.max(0.02, Math.min(0.95, (0.14 + da) * invTransfer));
           sPred[i] = sg;
           dzSq += dz * dz; sigSum += sg;
           if (dz < dzMin) dzMin = dz; if (dz > dzMax) dzMax = dz;
@@ -3539,18 +3729,22 @@ if (ML_LAB_ENABLED) {{
 
         // Paint 4 diagnostic canvases
         const in0 = imagesK[0];
-        let inMin = 1e9, inMax = -1e9;
-        for (let i = 0; i < plane; i++) {{ if (in0[i] < inMin) inMin = in0[i]; if (in0[i] > inMax) inMax = in0[i]; }}
+        let inMin = 1e9, inMax = -1e9, aMinP = 1e9, aMaxP = -1e9;
+        for (let i = 0; i < plane; i++) {{
+          if (in0[i] < inMin) inMin = in0[i]; if (in0[i] > inMax) inMax = in0[i];
+          if (aPred[i] < aMinP) aMinP = aPred[i]; if (aPred[i] > aMaxP) aMaxP = aPred[i];
+        }}
         drawHeatmap(canIn, in0, inMin, inMax, "gray");
         drawSunArrows(canIn, sunAzList);
         const dzAbs = Math.max(Math.abs(dzMin), Math.abs(dzMax), 0.1);
         drawHeatmap(canH, dzM, -dzAbs, dzAbs, "diverging");
-        drawHeatmap(canA, aPred, 0.04, 0.24, "gray");
+        drawHeatmap(canA, aPred, Math.max(0.01, aMinP), Math.max(aMaxP, aMinP + 0.04), "gray");
         drawHeatmap(canS, sPred, sigMin, Math.max(sigMax, sigMin + 0.05), "turbo");
 
-        document.getElementById("mlInTag").textContent = customPhotoArr ? `Upload (${{customPhotoName.slice(0,14)}})` : `K=${{K}} · ${{s.title.split(" · ")[0]}}`;
+        const worldTag = customPhotoArr ? `Photo (${{scale.toFixed(1)}} m/px)` : `${{body.toUpperCase()}} · K=${{K}}`;
+        document.getElementById("mlInTag").textContent = customPhotoArr ? `Upload (${{customPhotoName.slice(0,14)}})` : `${{worldTag}} · ${{s.title.split(" · ")[0]}}`;
         document.getElementById("mlDhTag").textContent = `${{dzMin.toFixed(1)}}..+${{dzMax.toFixed(1)}} m`;
-        document.getElementById("mlAlbTag").textContent = `mean ${{(aPred.reduce((p,v)=>p+v,0)/plane).toFixed(2)}}`;
+        document.getElementById("mlAlbTag").textContent = `mean ${{(aPred.reduce((p,v)=>p+v,0)/plane).toFixed(2)}} (${{body}})`;
         document.getElementById("mlSigTag").textContent = `mean ${{sigMean.toFixed(2)}} m`;
         document.getElementById("mlKpiMs").textContent = `${{elapsedMs.toFixed(0)}} ms (in-browser WASM)`;
         document.getElementById("mlKpiRms").textContent = `${{dzRms.toFixed(2)}} m`;
@@ -3566,19 +3760,22 @@ if (ML_LAB_ENABLED) {{
           const pct = ((rmseP - rmseM) / Math.max(rmseP, 1e-6)) * 100.0;
           document.getElementById("mlKpiAcc").textContent = `RMSE ${{rmseP.toFixed(2)}} m → ${{rmseM.toFixed(2)}} m (${{pct >= 0 ? "-" : "+"}}${{Math.abs(pct).toFixed(1)}}%)`;
         }} else {{
-          document.getElementById("mlKpiAcc").textContent = `Custom photo (1-pass zero-shot 3D!)`;
+          document.getElementById("mlKpiAcc").textContent = `Custom photo (${{scale.toFixed(1)}} m/px · zero-shot 3D!)`;
         }}
 
         lastMlResult = {{
-          hPred, hPrior, aPred, sPred, scale, K,
+          hPred, hPrior, aPred, sPred, scale, K, body,
           az: baseAz, el: baseEl,
           sourceTitle: customPhotoArr ? `Uploaded Photo (${{customPhotoName}})` : s.title,
           latDeg: customPhotoArr ? 0.0 : s.latDeg,
           lonDeg: customPhotoArr ? 0.0 : s.lonDeg,
+          tRef: customPhotoArr ? null : resampleBilinear(s.tArr, s.H, s.W, M, M),
+          dRef: customPhotoArr ? null : resampleBilinear(s.dArr, s.H, s.W, M, M),
           elapsedMs, dzRms, sigMean,
         }};
         mlPush3dBtn.disabled = false;
-        mlStatus.textContent = `✓ Live ONNX inference finished in ${{elapsedMs.toFixed(0)}} ms (K=${{K}} views, zero server!)`;
+        if (mlExportAscBtn) mlExportAscBtn.disabled = false;
+        mlStatus.textContent = `✓ Live ONNX inference on ${{body.toUpperCase()}} finished in ${{elapsedMs.toFixed(0)}} ms (K=${{K}}, zero server!)`;
       }} catch (err) {{
         mlStatus.textContent = `Error: ${{err}}`;
       }} finally {{
@@ -3589,9 +3786,13 @@ if (ML_LAB_ENABLED) {{
     mlKSlider.addEventListener("input", () => {{ document.getElementById("mlKVal").textContent = mlKSlider.value; }});
     mlAzSlider.addEventListener("input", () => {{ document.getElementById("mlAzVal").textContent = `${{mlAzSlider.value}}°`; }});
     mlElSlider.addEventListener("input", () => {{ document.getElementById("mlElVal").textContent = `${{mlElSlider.value}}°`; }});
+    if (mlScaleSlider) {{
+      mlScaleSlider.addEventListener("input", () => {{
+        document.getElementById("mlScaleVal").textContent = `${{parseFloat(mlScaleSlider.value).toFixed(1)}} m/px`;
+      }});
+    }}
 
-    mlUpload.addEventListener("change", (ev) => {{
-      const file = ev.target.files && ev.target.files[0];
+    function loadCustomPhotoFile(file) {{
       if (!file) return;
       customPhotoName = file.name;
       const reader = new FileReader();
@@ -3609,19 +3810,90 @@ if (ML_LAB_ENABLED) {{
           }}
           customPhotoArr = arr;
           mlClearUploadBtn.style.display = "inline-block";
-          mlStatus.textContent = `Loaded custom photo "${{file.name}}" — click Run Neural Network In Browser!`;
+          if (mlCustomScaleWrap) mlCustomScaleWrap.style.display = "inline-flex";
+          mlStatus.textContent = `Loaded custom photo "${{file.name}}" — running SolarConditionedUNet in browser...`;
           runMlInBrowser();
         }};
         im.src = reader.result;
       }};
       reader.readAsDataURL(file);
-    }});
+    }}
+
+    mlUpload.addEventListener("change", (ev) => loadCustomPhotoFile(ev.target.files && ev.target.files[0]));
+    if (mlSection) {{
+      mlSection.addEventListener("dragover", (e) => {{
+        e.preventDefault();
+        mlSection.style.boxShadow = "0 0 0 2px #c084fc inset";
+      }});
+      mlSection.addEventListener("dragleave", () => {{ mlSection.style.boxShadow = ""; }});
+      mlSection.addEventListener("drop", (e) => {{
+        e.preventDefault();
+        mlSection.style.boxShadow = "";
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f && f.type.startsWith("image/")) loadCustomPhotoFile(f);
+      }});
+    }}
+
+    if (mlPresetSelect) {{
+      mlPresetSelect.addEventListener("change", async () => {{
+        const val = mlPresetSelect.value;
+        customPhotoArr = null; customPhotoName = "";
+        mlClearUploadBtn.style.display = "none";
+        if (mlCustomScaleWrap) mlCustomScaleWrap.style.display = "none";
+        if (val === "active") {{ runMlInBrowser(); return; }}
+        // Match embedded site first, else fetch live from 18-World Solar Sweep bundle
+        let idx = DECODED.findIndex(x => x.key === val || (val === "apollo11" && x.key === "apollo11") || (val === "shackleton" && x.key === "shackleton_psr"));
+        if (idx >= 0) {{
+          document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === idx));
+          loadSite(idx);
+          runMlInBrowser();
+          return;
+        }}
+        try {{
+          mlStatus.textContent = `Fetching ${{val}} from 18-World Solar Atlas...`;
+          const resp = await fetch(`atlas/solar/${{val}}.json`);
+          if (!resp.ok) throw new Error(`HTTP ${{resp.status}}`);
+          const dec = decodeSiteObj(await resp.json());
+          DECODED.push(dec);
+          idx = DECODED.length - 1;
+          loadSite(idx);
+          runMlInBrowser();
+        }} catch (e) {{
+          mlStatus.textContent = `Preset load note: ${{e}} (running on active site instead)`;
+          runMlInBrowser();
+        }}
+      }});
+    }}
 
     mlClearUploadBtn.addEventListener("click", () => {{
       customPhotoArr = null; customPhotoName = "";
       mlClearUploadBtn.style.display = "none";
+      if (mlCustomScaleWrap) mlCustomScaleWrap.style.display = "none";
       mlStatus.textContent = "Switched back to Active Site multi-angle input.";
     }});
+
+    if (mlExportAscBtn) {{
+      mlExportAscBtn.addEventListener("click", () => {{
+        if (!lastMlResult) return;
+        const r = lastMlResult;
+        const lines = [
+          `ncols         ${{M}}`,
+          `nrows         ${{M}}`,
+          `xllcorner     0.0`,
+          `yllcorner     0.0`,
+          `cellsize      ${{r.scale.toFixed(4)}}`,
+          `NODATA_value  -9999`,
+        ];
+        for (let row = 0; row < M; row++) {{
+          const vals = [];
+          for (let col = 0; col < M; col++) vals.push(r.hPred[row * M + col].toFixed(3));
+          lines.push(vals.join(" "));
+        }}
+        const slug = (r.body || "moon") + "_" + (r.sourceTitle || "ml").toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 28);
+        triggerTextDownload(`lunarsfs_ml_${{slug}}.asc`, lines.join("\\n") + "\\n", "text/plain");
+        mlStatus.textContent = `✓ Exported ${{M}}×${{M}} ML DEM (.asc, ${{r.scale.toFixed(1)}} m/px) for QGIS / Blender!`;
+      }});
+    }}
 
     mlRunBtn.addEventListener("click", runMlInBrowser);
 
@@ -3640,17 +3912,19 @@ if (ML_LAB_ENABLED) {{
         if (u < uMin) uMin = u; if (u > uMax) uMax = u;
         hzArr[i] = Math.atan(nrm.slope[i]) * 180.0 / Math.PI;
       }}
-      const tArr = new Float32Array(plane).fill(350.0);
-      const dArr = new Float32Array(plane).fill(1.0);
+      const tArr = r.tRef ? Float32Array.from(r.tRef) : new Float32Array(plane).fill(350.0);
+      const dArr = r.dRef ? Float32Array.from(r.dRef) : new Float32Array(plane).fill(1.0);
+      let tMin = 1e9, tMax = -1e9;
+      for (let i = 0; i < plane; i++) {{ if (tArr[i] < tMin) tMin = tArr[i]; if (tArr[i] > tMax) tMax = tArr[i]; }}
       const mlSite = {{
         key: "live_browser_ml",
         title: `🧠 Live Browser ML · ${{r.sourceTitle.split(" · ")[0]}} (K=${{r.K}})`,
-        badge: `In-Browser ONNX · ${{r.elapsedMs.toFixed(0)}} ms`,
-        body: "moon",
+        badge: `In-Browser ONNX (${{(r.body || "moon").toUpperCase()}}) · ${{r.elapsedMs.toFixed(0)}} ms`,
+        body: r.body || "moon",
         category: "global_mv",
-        description: `Predicted 100% live inside your browser in ${{r.elapsedMs.toFixed(0)}} ms by SolarConditionedUNet (1.03M params, K=${{r.K}} Sun views, zero server!). Drag Split Wipe to compare Coarse Prior vs Live Browser ML!`,
-        metricsLine: `In-Browser ONNX WASM · ${{r.elapsedMs.toFixed(0)}} ms · K=${{r.K}} views · Sub-LOLA RMS ${{r.dzRms.toFixed(2)}} m · Mean σ_z ${{r.sigMean.toFixed(2)}} m`,
-        priorLabel: "Coarse LOLA Prior",
+        description: `Predicted 100% live inside your browser in ${{r.elapsedMs.toFixed(0)}} ms by SolarConditionedUNet (1.03M params, K=${{r.K}} Sun views, domain-adapted for ${{(r.body || "moon").toUpperCase()}}, zero server!). Drag Split Wipe to compare Prior vs Live Browser ML!`,
+        metricsLine: `In-Browser ONNX WASM · ${{r.elapsedMs.toFixed(0)}} ms · K=${{r.K}} views · Sub-Prior RMS ${{r.dzRms.toFixed(2)}} m · Mean σ_z ${{r.sigMean.toFixed(2)}} m`,
+        priorLabel: "Coarse Elevation Prior",
         isPsr: false,
         latDeg: r.latDeg,
         lonDeg: r.lonDeg,
@@ -3662,7 +3936,7 @@ if (ML_LAB_ENABLED) {{
         H: M, W: M, pixelScale: r.scale,
         h: {{ min: hMin, max: hMax }}, a: {{ min: aMin, max: aMax }},
         u: {{ min: uMin, max: uMax }}, hz: {{ min: 0, max: 45 }},
-        p: {{ min: hMin, max: hMax }}, t: {{ min: 340, max: 360 }}, d: {{ min: 0, max: 1 }},
+        p: {{ min: hMin, max: hMax }}, t: {{ min: tMin, max: Math.max(tMax, tMin + 1) }}, d: {{ min: 0, max: 1 }},
         hArr: r.hPred, hMean: hSum / plane,
         aArr: r.aPred, uArr: r.sPred, hzArr, pArr: r.hPrior, tArr, dArr,
         solarArr: null, solarElDeg: -1,

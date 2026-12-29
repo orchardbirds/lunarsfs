@@ -288,9 +288,13 @@ def test_tier1_18_solar_system_worlds_catalog_textures_and_photoclinometry(tmp_p
         [{"key": "m", "title": "M", "height": np.zeros((16, 16), np.float32), "albedo": np.full((16, 16), 0.12, np.float32), "pixel_scale": 10.0}],
         tmp_path / "index.html",
         enable_globe=True,
+        enable_ml_lab=True,
     )
     html = out.read_text(encoding="utf-8")
     assert "gPlanetSelect" in html and "atlas/solar_manifest.json" in html
     assert "assets/enceladus_1024.jpg" in html and "assets/pluto_1024.jpg" in html and "assets/europa_1024.jpg" in html
+    assert "exportGeojsonBtn" in html and "exportGpxBtn" in html and "exportCsvBtn" in html
+    assert "buildMissionGeoJSON" in html and "buildMissionGPX" in html and "buildMissionCSV" in html
+    assert "mlPresetSelect" in html and "mlExportAscBtn" in html and "PLANET_BOND_ALB" in html
     studio_html = _build_app_html()
     assert "studioPlanetSelect" in studio_html and "/assets/ceres_1024.jpg" in studio_html and "/assets/mimas_1024.jpg" in studio_html
