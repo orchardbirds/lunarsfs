@@ -588,6 +588,59 @@ def _run_ode_probe(args: argparse.Namespace) -> None:
             print(f"  • {p.product_id:<16s} {p.resolution_m:5.2f} m/px  {inc_s}  {em_s}  {az_s}  {p.observation_utc[:19]}")
 
 
+def _run_atlas(args: argparse.Namespace) -> None:
+    """Phase B: Resumable Artemis III South Pole Atlas CLI (`lunarsfs atlas`)."""
+    from lunarsfs.atlas import ARTEMIS3_REGIONS, export_atlas_for_web, load_or_init_manifest, run_atlas_build
+
+    if args.atlas_action == "list":
+        print(f"Official NASA Artemis III Candidate Landing Regions ({len(ARTEMIS3_REGIONS)}):")
+        for r in ARTEMIS3_REGIONS:
+            sl = "[2024 Shortlist]" if r.shortlist_2024 else "[2022 Candidate]"
+            print(f"  - {r.region_id:<22s} {r.title:<26s} ({r.lat_deg:+.2f}°, {r.lon_deg:6.2f}°E) {sl}")
+        return
+
+    atlas_dir = Path(args.atlas_dir)
+    if args.atlas_action == "status":
+        man = load_or_init_manifest(atlas_dir)
+        tiles = man.get("tiles", [])
+        n_done = sum(1 for t in tiles if t.get("status") == "done")
+        n_fail = sum(1 for t in tiles if t.get("status") == "failed")
+        print(f"Artemis III Atlas ({atlas_dir}): {n_done}/{len(tiles)} done, {n_fail} failed")
+        for t in tiles:
+            sc = f"Score {t['metrics']['mission_score']:5.1f}" if t.get("metrics") else "—"
+            print(f"  [{t.get('status','pending'):<7s}] {t['tile_id']:<22s} {t['title']:<26s} {sc}")
+        return
+
+    if args.atlas_action == "export-web":
+        out_man = export_atlas_for_web(
+            atlas_dir=atlas_dir,
+            web_atlas_dir=Path(args.web_dir),
+            ranking_fig_path=Path(args.ranking_fig),
+        )
+        print(f"Exported web atlas manifest -> {out_man}")
+        return
+
+    region_ids = [s.strip() for s in args.regions.split(",") if s.strip()] if args.regions else None
+    run_atlas_build(
+        atlas_dir=atlas_dir,
+        cache_root=Path(args.cache_dir),
+        region_ids=region_ids,
+        size_px=args.size,
+        pixel_scale_m=args.pixel_scale,
+        resume=not args.no_resume,
+        query_ode=not args.no_ode,
+        device=args.device,
+        verbose=True,
+    )
+    if args.export_web:
+        out_man = export_atlas_for_web(
+            atlas_dir=atlas_dir,
+            web_atlas_dir=Path(args.web_dir),
+            ranking_fig_path=Path(args.ranking_fig),
+        )
+        print(f"Auto-exported GitHub Pages web atlas -> {out_man}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lunarsfs",
@@ -763,6 +816,24 @@ def build_parser() -> argparse.ArgumentParser:
     ode_cmd.add_argument("--radius-deg", type=float, default=0.05, help="Search half-box in degrees (default 0.05° ≈ 1.5 km).")
     ode_cmd.add_argument("--max-nac", type=int, default=16, help="Maximum overlapping CDRNAC4 frames to list.")
     ode_cmd.set_defaults(func=_run_ode_probe)
+
+    atlas_cmd = sub.add_parser(
+        "atlas",
+        help="Phase B: Resumable batch builder for all 13 official NASA Artemis III South Pole regions.",
+    )
+    atlas_cmd.add_argument("atlas_action", choices=["build", "status", "list", "export-web"])
+    atlas_cmd.add_argument("--atlas-dir", type=str, default="outputs/atlas")
+    atlas_cmd.add_argument("--cache-dir", type=str, default="data/atlas_cache")
+    atlas_cmd.add_argument("--web-dir", type=str, default="docs/atlas")
+    atlas_cmd.add_argument("--ranking-fig", type=str, default="docs/assets/artemis3_atlas_ranking.png")
+    atlas_cmd.add_argument("--regions", type=str, default=None, help="Comma-separated region_ids (default: all 13).")
+    atlas_cmd.add_argument("--size", type=int, default=160, help="Tile grid size (px).")
+    atlas_cmd.add_argument("--pixel-scale", type=float, default=10.0, help="Tile pixel scale (m/px).")
+    atlas_cmd.add_argument("--no-resume", action="store_true", help="Re-run even completed tiles.")
+    atlas_cmd.add_argument("--no-ode", action="store_true", help="Skip live NASA ODE lookup.")
+    atlas_cmd.add_argument("--export-web", action="store_true", help="Export compact docs/atlas/ bundle after build.")
+    atlas_cmd.add_argument("--device", type=str, default="auto")
+    atlas_cmd.set_defaults(func=_run_atlas)
 
     app_cmd = sub.add_parser(
         "app",
