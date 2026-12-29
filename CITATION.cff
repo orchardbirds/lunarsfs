@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use LunarSFS in your research or mission analysis, please cite it as below."
 title: "LunarSFS: Differentiable Lunar Photometric Stereo, ShadowCam PSR Radiosity, Sub-Meter Cold-Trap Thermophysics & Self-Supervised Neural Priors"
 type: software
-version: "0.6.0"
+version: "0.7.0"
 date-released: "2026-12-29"
 license: MIT
 repository-code: "https://github.com/orchardbirds/lunarsfs"
