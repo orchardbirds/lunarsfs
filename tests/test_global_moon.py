@@ -220,3 +220,77 @@ def test_global_planet_mercury_and_mars_offline_solver_and_cli() -> None:
     assert a_m.planet == "mars"
     a_ode = p.parse_args(["ode", "--planet", "mercury", "--lat", "30.5", "--lon", "189.8"])
     assert a_ode.planet == "mercury"
+
+
+def test_tier1_18_solar_system_worlds_catalog_textures_and_photoclinometry(tmp_path) -> None:
+    """Verify all 18 Tier-1 Solar System worlds across physics, global specs, bundled textures, CLI, and viewer."""
+    from pathlib import Path
+    from lunarsfs.cli import build_parser
+    from lunarsfs.data.global_planet import (
+        PLANET_GLOBAL_SPECS,
+        GlobalPlanetTile,
+        _photoclinometry_prior_from_image,
+        solve_global_planet_tile,
+    )
+    from lunarsfs.physics.planets import PLANET_CATALOG, compute_planetary_thermal_map, list_supported_planets
+    from lunarsfs.viewer import export_multisite_demo
+    from lunarsfs.webapp import _build_app_html
+
+    expected_worlds = {
+        "moon", "mercury", "mars", "phobos",
+        "ceres", "vesta", "pluto", "charon",
+        "europa", "ganymede", "callisto", "io",
+        "enceladus", "mimas", "iapetus", "rhea", "dione", "tethys",
+    }
+    assert expected_worlds == set(list_supported_planets())
+    assert expected_worlds == set(PLANET_CATALOG.keys())
+    assert expected_worlds == set(PLANET_GLOBAL_SPECS.keys())
+
+    # Verify all 18 real NASA/ESA/USGS global textures are bundled in src/lunarsfs/assets/
+    assets_dir = Path(__file__).resolve().parent.parent / "src" / "lunarsfs" / "assets"
+    for w in expected_worlds:
+        tex_name = PLANET_GLOBAL_SPECS[w]["texture_asset"]
+        assert (assets_dir / tex_name).is_file(), f"Missing texture {tex_name} for {w}"
+
+    # Verify photoclinometry prior + offline solver on high-albedo icy moon (Enceladus/Europa) & dark dwarf (Ceres)
+    yy, xx = np.mgrid[-16:16, -16:16].astype(np.float32)
+    synth_img = np.clip(0.65 + 0.15 * np.exp(-(xx * xx + yy * yy) / 40.0) * (xx / 8.0), 0.1, 0.95).astype(np.float32)
+    prior_pc = _photoclinometry_prior_from_image(synth_img, pixel_scale_m=500.0)
+    assert prior_pc.shape == (32, 32) and np.isfinite(prior_pc).all() and float(np.std(prior_pc)) > 1.0
+
+    for body, alb in [("ceres", 0.04), ("enceladus", 0.78), ("europa", 0.65), ("pluto", 0.55)]:
+        tile = GlobalPlanetTile(
+            tile_id=f"test_{body}",
+            lat_deg=10.0,
+            lon_deg=85.0,
+            span_km=32.0,
+            pixel_scale_m=200.0,
+            image=np.full((32, 32), alb, dtype=np.float32),
+            lola_dem_m=prior_pc,
+            sun_vec=np.array([0.82, 0.15, 0.55], dtype=np.float32),
+            sun_az_deg=80.0,
+            sun_el_deg=33.0,
+            imagery_source=f"Test {body}",
+            planet=body,
+        )
+        res = solve_global_planet_tile(tile, refine_steps=5, device="cpu", verbose=False)
+        assert res["height_mean"].shape == (32, 32) and torch.isfinite(res["height_mean"]).all()
+        th = compute_planetary_thermal_map(res["height_mean"], pixel_scale=200.0, lat_deg=10.0, planet=body, n_az=8)
+        assert th.summary["temp_max_max_k"] > 20.0
+
+    # Verify CLI --body alias & all 18 choices + 18-world selector in viewer & studio HTML
+    p = build_parser()
+    for w in ("ceres", "vesta", "enceladus", "europa", "pluto", "mimas", "phobos"):
+        ns = p.parse_args(["reconstruct", "--body", w, "--lat", "10", "--lon", "20"])
+        assert ns.planet == w
+
+    out = export_multisite_demo(
+        [{"key": "m", "title": "M", "height": np.zeros((16, 16), np.float32), "albedo": np.full((16, 16), 0.12, np.float32), "pixel_scale": 10.0}],
+        tmp_path / "index.html",
+        enable_globe=True,
+    )
+    html = out.read_text(encoding="utf-8")
+    assert "gPlanetSelect" in html and "atlas/solar_manifest.json" in html
+    assert "assets/enceladus_1024.jpg" in html and "assets/pluto_1024.jpg" in html and "assets/europa_1024.jpg" in html
+    studio_html = _build_app_html()
+    assert "studioPlanetSelect" in studio_html and "/assets/ceres_1024.jpg" in studio_html and "/assets/mimas_1024.jpg" in studio_html

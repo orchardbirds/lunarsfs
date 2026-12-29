@@ -772,11 +772,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rec.add_argument("--lat", type=float, required=True, help="Planetocentric latitude in degrees [-90, 90].")
     rec.add_argument("--lon", type=float, required=True, help="Planetocentric East longitude in degrees [-180, 360].")
+    from lunarsfs.physics.planets import list_supported_planets
+
     rec.add_argument(
         "--planet",
-        choices=["moon", "mercury", "mars"],
+        "--body",
+        dest="planet",
+        choices=list_supported_planets(),
         default="moon",
-        help="Target planetary body (moon, mercury, or mars).",
+        help="Target planetary body (any of the 18 supported Solar System worlds).",
     )
     rec.add_argument(
         "--span-km",

@@ -281,6 +281,8 @@
   .g-pin.cat-global_mv .g-dot { background: #f6c453; }
   .g-pin.cat-atlas { border-color: rgba(52,211,153,0.85); }
   .g-pin.cat-atlas .g-dot { background: #34d399; }
+  .g-pin.cat-solar_atlas { border-color: rgba(192,132,252,0.85); }
+  .g-pin.cat-solar_atlas .g-dot { background: #c084fc; }
   .g-pin.active .g-dot { background: #06101f; }
   .globe-sidebar {
     background: var(--panel2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px;
@@ -403,11 +405,39 @@
   
   <section class="globe-showcase" id="globeShowcase">
     <div class="globe-head">
-      <h2>🌐 3D Spin-the-Planet Globe <span style="font-size:11.5px;font-weight:500;color:var(--muted);">Switch Moon · Mercury · Mars · Drag 360° · Click any pin or surface spot</span></h2>
+      <h2>🌐 18-World 3D Solar System Globe <span style="font-size:11.5px;font-weight:500;color:var(--muted);">Moon · Mercury · Mars · Ceres · Vesta · Pluto · Europa · Enceladus + 10 Moons · Drag 360° · Click any pin</span></h2>
       <div class="globe-controls">
         <button class="g-btn active" id="gPlanetMoon">🌕 Moon</button>
         <button class="g-btn" id="gPlanetMercury">☿ Mercury</button>
         <button class="g-btn" id="gPlanetMars">🔴 Mars</button>
+        <select class="g-btn" id="gPlanetSelect" title="Switch to any of 18 Solar System worlds" style="padding:4px 8px;cursor:pointer;">
+          <optgroup label="Inner Worlds &amp; Mars Moon">
+            <option value="moon">🌕 Moon (Earth I)</option>
+            <option value="mercury">☿ Mercury</option>
+            <option value="mars">🔴 Mars</option>
+            <option value="phobos">🪨 Phobos (Mars I)</option>
+          </optgroup>
+          <optgroup label="Dwarf &amp; Protoplanets">
+            <option value="ceres">☄️ 1 Ceres (Dawn)</option>
+            <option value="vesta">🪨 4 Vesta (Dawn)</option>
+            <option value="pluto">❄️ Pluto (New Horizons)</option>
+            <option value="charon">🌑 Charon (Pluto I)</option>
+          </optgroup>
+          <optgroup label="Jupiter's Galilean Moons">
+            <option value="europa">🧊 Europa (Galileo)</option>
+            <option value="ganymede">🪐 Ganymede</option>
+            <option value="callisto">🌑 Callisto</option>
+            <option value="io">🌋 Io (Volcanic)</option>
+          </optgroup>
+          <optgroup label="Saturn's Icy Moons">
+            <option value="enceladus">⛲ Enceladus (Cassini)</option>
+            <option value="mimas">🛰️ Mimas (Death Star)</option>
+            <option value="iapetus">☯️ Iapetus</option>
+            <option value="rhea">⚪ Rhea</option>
+            <option value="dione">❄️ Dione</option>
+            <option value="tethys">🧊 Tethys</option>
+          </optgroup>
+        </select>
         <span style="width:1px;height:18px;background:var(--border);margin:0 2px;"></span>
         <button class="g-btn" id="gBtnNearside">0°E</button>
         <button class="g-btn" id="gBtnFarside">180°E</button>
@@ -439,6 +469,7 @@
             <span><i style="background:#38bdf8"></i>NASA HD / ShadowCam</span>
             <span><i style="background:#f6c453"></i>Multi-View Global</span>
             <span><i style="background:#34d399"></i>Artemis Atlas (<span id="atlasCount">0</span>)</span>
+            <span><i style="background:#c084fc"></i>18-World Sweep (<span id="solarCount">0</span>)</span>
           </div>
         </div>
       </div>
@@ -732,6 +763,7 @@ const DECODED = SITES.map(decodeSiteObj);
 const GLOBE_ENABLED = true;
 const GLOBE_TEXTURE_URL = "assets/moon_wac_1024.jpg";
 const ATLAS_MANIFEST_URL = "atlas/atlas_manifest.json";
+const SOLAR_MANIFEST_URL = "atlas/solar_manifest.json";
 const ML_LAB_ENABLED = true;
 const ONNX_MODEL_URL = "models/solar_unet_v1.onnx";
 const ORT_WASM_PREFIX = "vendor/ort/";
@@ -2611,16 +2643,35 @@ void main() {
     ggl.bufferData(ggl.ELEMENT_ARRAY_BUFFER, new Uint16Array(gIdxs), ggl.STATIC_DRAW);
 
     const PLANET_CFG = {
-      moon: { label: "Moon", texUrl: GLOBE_TEXTURE_URL, rim: [0.10, 0.24, 0.45], poleLat: -86, poleLon: 130 },
-      mercury: { label: "Mercury", texUrl: "assets/mercury_mdis_1024.jpg", rim: [0.58, 0.44, 0.20], poleLat: 84, poleLon: 63 },
-      mars: { label: "Mars", texUrl: "assets/mars_mdim_1024.jpg", rim: [0.82, 0.34, 0.16], poleLat: 82, poleLon: 0 },
+      moon:      { label: "Moon",      texUrl: GLOBE_TEXTURE_URL,                rim: [0.10, 0.24, 0.45], poleLat: -86, poleLon: 130 },
+      mercury:   { label: "Mercury",   texUrl: "assets/mercury_mdis_1024.jpg",   rim: [0.58, 0.44, 0.20], poleLat:  84, poleLon:  63 },
+      mars:      { label: "Mars",      texUrl: "assets/mars_mdim_1024.jpg",      rim: [0.82, 0.34, 0.16], poleLat:  73, poleLon: 164 },
+      phobos:    { label: "Phobos",    texUrl: "assets/phobos_1024.jpg",         rim: [0.46, 0.38, 0.32], poleLat: -45, poleLon: 355 },
+      ceres:     { label: "1 Ceres",   texUrl: "assets/ceres_1024.jpg",          rim: [0.36, 0.48, 0.62], poleLat:  20, poleLon: 239 },
+      vesta:     { label: "4 Vesta",   texUrl: "assets/vesta_1024.jpg",          rim: [0.52, 0.48, 0.38], poleLat: -72, poleLon:  86 },
+      pluto:     { label: "Pluto",     texUrl: "assets/pluto_1024.jpg",          rim: [0.68, 0.46, 0.36], poleLat:  25, poleLon: 175 },
+      charon:    { label: "Charon",    texUrl: "assets/charon_1024.jpg",         rim: [0.48, 0.40, 0.46], poleLat:  65, poleLon:  18 },
+      europa:    { label: "Europa",    texUrl: "assets/europa_1024.jpg",         rim: [0.45, 0.68, 0.88], poleLat:  10, poleLon:  87 },
+      ganymede:  { label: "Ganymede",  texUrl: "assets/ganymede_1024.jpg",       rim: [0.46, 0.50, 0.56], poleLat:  47, poleLon: 230 },
+      callisto:  { label: "Callisto",  texUrl: "assets/callisto_1024.jpg",       rim: [0.44, 0.38, 0.34], poleLat:  15, poleLon: 304 },
+      io:        { label: "Io",        texUrl: "assets/io_1024.jpg",             rim: [0.88, 0.68, 0.18], poleLat:  63, poleLon: 236 },
+      enceladus: { label: "Enceladus", texUrl: "assets/enceladus_1024.jpg",      rim: [0.42, 0.82, 0.98], poleLat: -82, poleLon:  74 },
+      mimas:     { label: "Mimas",     texUrl: "assets/mimas_1024.jpg",          rim: [0.45, 0.55, 0.72], poleLat:  -1, poleLon: 248 },
+      iapetus:   { label: "Iapetus",   texUrl: "assets/iapetus_1024.jpg",        rim: [0.54, 0.46, 0.38], poleLat:   0, poleLon: 180 },
+      rhea:      { label: "Rhea",      texUrl: "assets/rhea_1024.jpg",           rim: [0.46, 0.54, 0.64], poleLat:  34, poleLon: 208 },
+      dione:     { label: "Dione",     texUrl: "assets/dione_1024.jpg",          rim: [0.42, 0.56, 0.70], poleLat:  26, poleLon: 314 },
+      tethys:    { label: "Tethys",    texUrl: "assets/tethys_1024.jpg",         rim: [0.40, 0.60, 0.78], poleLat:  33, poleLon: 231 },
     };
     let activePlanet = "moon";
     const gTexMap = {};
-    const gTexReady = { moon: 0, mercury: 0, mars: 0 };
+    const gTexReady = {};
+    const gTexLoading = {};
 
-    Object.entries(PLANET_CFG).forEach(([pkey, pcfg]) => {
-      const tx = ggl.createTexture();
+    function ensurePlanetTexture(pkey) {
+      const pcfg = PLANET_CFG[pkey];
+      if (!pcfg || gTexReady[pkey] || gTexLoading[pkey]) return;
+      gTexLoading[pkey] = true;
+      const tx = gTexMap[pkey] || ggl.createTexture();
       gTexMap[pkey] = tx;
       const im = new Image();
       im.onload = () => {
@@ -2634,14 +2685,54 @@ void main() {
         if (activePlanet === pkey) renderGlobe();
       };
       im.src = pcfg.texUrl;
-    });
+    }
+    ensurePlanetTexture("moon");
+
+    let solarEntries = [];
+    async function loadRemoteAtlasEntry(ae, labelPrefix) {
+      let existing = DECODED.findIndex(x => x.key === ae.tile_id);
+      if (existing >= 0) {
+        document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === existing));
+        loadSite(existing);
+        return;
+      }
+      try {
+        gSubReadout.textContent = `Loading ${labelPrefix} ${ae.title || ae.tile_id}...`;
+        const resp = await fetch(ae.payload_url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const raw = await resp.json();
+        const dec = decodeSiteObj(raw);
+        DECODED.push(dec);
+        const newIdx = DECODED.length - 1;
+        const pillsEl = document.getElementById("sitePills");
+        if (pillsEl) {
+          const b = document.createElement("button");
+          b.className = "site-pill";
+          b.dataset.idx = String(newIdx);
+          b.textContent = dec.title;
+          b.addEventListener("click", () => {
+            document.querySelectorAll(".site-pill").forEach(el => el.classList.remove("active"));
+            b.classList.add("active");
+            loadSite(newIdx);
+          });
+          pillsEl.appendChild(b);
+        }
+        document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === newIdx));
+        loadSite(newIdx);
+      } catch (e) {
+        gSubReadout.textContent = `Failed to load tile: ${e}`;
+      }
+    }
 
     function setGlobePlanet(pkey, autoSelectFirst) {
       if (!PLANET_CFG[pkey]) return;
       activePlanet = pkey;
+      ensurePlanetTexture(pkey);
       document.getElementById("gPlanetMoon").classList.toggle("active", pkey === "moon");
       document.getElementById("gPlanetMercury").classList.toggle("active", pkey === "mercury");
       document.getElementById("gPlanetMars").classList.toggle("active", pkey === "mars");
+      const selEl = document.getElementById("gPlanetSelect");
+      if (selEl && selEl.value !== pkey) selEl.value = pkey;
       if (autoSelectFirst) {
         const firstIdx = DECODED.findIndex(x => (x.body || "moon") === pkey);
         if (firstIdx >= 0) {
@@ -2649,6 +2740,15 @@ void main() {
           loadSite(firstIdx);
           return;
         }
+        const firstSolar = solarEntries.find(x => x.planet === pkey);
+        if (firstSolar) {
+          focusGlobe(firstSolar.lat_deg, firstSolar.lon_deg);
+          loadRemoteAtlasEntry(firstSolar, PLANET_CFG[pkey].label);
+          return;
+        }
+        const pc = PLANET_CFG[pkey];
+        focusGlobe(pc.poleLat, pc.poleLon);
+        updateGlobeReadout(pc.poleLat, pc.poleLon, pc.label, `Click any pin or surface spot on ${pc.label} to reconstruct in 3D!`, "global", pkey);
       }
       renderGlobe();
     }
@@ -2761,36 +2861,21 @@ void main() {
           lon: ae.lon_deg,
           cat: "atlas",
           active: DECODED[activeIdx] && DECODED[activeIdx].key === ae.tile_id,
-          onClick: async () => {
-            let existing = DECODED.findIndex(x => x.key === ae.tile_id);
-            if (existing >= 0) { loadSite(existing); return; }
-            try {
-              gSubReadout.textContent = `Loading Artemis Atlas tile ${ae.tile_id}...`;
-              const resp = await fetch(ae.payload_url);
-              if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-              const raw = await resp.json();
-              const dec = decodeSiteObj(raw);
-              DECODED.push(dec);
-              const newIdx = DECODED.length - 1;
-              const pillsEl = document.getElementById("sitePills");
-              if (pillsEl) {
-                const b = document.createElement("button");
-                b.className = "site-pill";
-                b.dataset.idx = String(newIdx);
-                b.textContent = dec.title;
-                b.addEventListener("click", () => {
-                  document.querySelectorAll(".site-pill").forEach(el => el.classList.remove("active"));
-                  b.classList.add("active");
-                  loadSite(newIdx);
-                });
-                pillsEl.appendChild(b);
-              }
-              document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === newIdx));
-              loadSite(newIdx);
-            } catch (e) {
-              gSubReadout.textContent = `Failed to load atlas tile: ${e}`;
-            }
-          },
+          onClick: () => loadRemoteAtlasEntry(ae, "Artemis Atlas"),
+        });
+      });
+
+      const existingKeys = new Set(DECODED.map(x => x.key));
+      solarEntries.forEach((se) => {
+        if (se.planet !== activePlanet) return;
+        if (existingKeys.has(se.tile_id)) return;
+        allPins.push({
+          label: se.title || se.tile_id,
+          lat: se.lat_deg,
+          lon: se.lon_deg,
+          cat: "solar_atlas",
+          active: DECODED[activeIdx] && DECODED[activeIdx].key === se.tile_id,
+          onClick: () => loadRemoteAtlasEntry(se, (PLANET_CFG[se.planet] || { label: se.planet }).label),
         });
       });
 
@@ -2917,6 +3002,8 @@ void main() {
     document.getElementById("gPlanetMoon").addEventListener("click", () => setGlobePlanet("moon", true));
     document.getElementById("gPlanetMercury").addEventListener("click", () => setGlobePlanet("mercury", true));
     document.getElementById("gPlanetMars").addEventListener("click", () => setGlobePlanet("mars", true));
+    const gPlanetSelect = document.getElementById("gPlanetSelect");
+    if (gPlanetSelect) gPlanetSelect.addEventListener("change", (e) => setGlobePlanet(e.target.value, true));
     document.getElementById("gBtnNearside").addEventListener("click", () => { focusGlobe(5, 0); });
     document.getElementById("gBtnFarside").addEventListener("click", () => { focusGlobe(-10, 180); });
     document.getElementById("gBtnSouthPole").addEventListener("click", () => {
@@ -2938,6 +3025,18 @@ void main() {
         atlasEntries = man.tiles.filter(t => t.status === "done" && t.payload_url);
         const cntEl = document.getElementById("atlasCount");
         if (cntEl) cntEl.textContent = String(atlasEntries.length);
+        renderGlobe();
+      })
+      .catch(() => {});
+
+    // Dynamically load 18-World Solar System Sweep tiles if present in docs/atlas/solar_manifest.json
+    fetch(SOLAR_MANIFEST_URL)
+      .then(r => r.ok ? r.json() : null)
+      .then(man => {
+        if (!man || !Array.isArray(man.tiles)) return;
+        solarEntries = man.tiles.filter(t => t.status === "done" && t.payload_url);
+        const sCnt = document.getElementById("solarCount");
+        if (sCnt) sCnt.textContent = String(solarEntries.length);
         renderGlobe();
       })
       .catch(() => {});

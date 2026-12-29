@@ -290,13 +290,41 @@ def _build_app_html() -> str:
   <div class="top-grid">
     <div class="card">
       <h2>
-        <span id="globeHeading">1. Spin the 3D Planet &amp; Click Literally Anywhere (Moon · Mercury · Mars)</span>
+        <span id="globeHeading">1. Spin Any of 18 Solar System Worlds &amp; Click Literally Anywhere</span>
         <span style="font-size:11.5px; color:#8b9cb6; font-weight:400;" id="coordReadout">20.19°N, 30.77°E</span>
       </h2>
       <div class="globe-bar">
         <button class="mini-btn active" id="btnPlanetMoon">🌕 Moon</button>
         <button class="mini-btn" id="btnPlanetMercury">☿ Mercury</button>
         <button class="mini-btn" id="btnPlanetMars">🔴 Mars</button>
+        <select class="mini-btn" id="studioPlanetSelect" style="padding:4px 8px;cursor:pointer;">
+          <optgroup label="Inner Worlds &amp; Mars Moon">
+            <option value="moon">🌕 Moon</option>
+            <option value="mercury">☿ Mercury</option>
+            <option value="mars">🔴 Mars</option>
+            <option value="phobos">🪨 Phobos</option>
+          </optgroup>
+          <optgroup label="Dwarf &amp; Protoplanets">
+            <option value="ceres">☄️ 1 Ceres</option>
+            <option value="vesta">🪨 4 Vesta</option>
+            <option value="pluto">❄️ Pluto</option>
+            <option value="charon">🌑 Charon</option>
+          </optgroup>
+          <optgroup label="Jupiter's Moons">
+            <option value="europa">🧊 Europa</option>
+            <option value="ganymede">🪐 Ganymede</option>
+            <option value="callisto">🌑 Callisto</option>
+            <option value="io">🌋 Io</option>
+          </optgroup>
+          <optgroup label="Saturn's Moons">
+            <option value="enceladus">⛲ Enceladus</option>
+            <option value="mimas">🛰️ Mimas</option>
+            <option value="iapetus">☯️ Iapetus</option>
+            <option value="rhea">⚪ Rhea</option>
+            <option value="dione">❄️ Dione</option>
+            <option value="tethys">🧊 Tethys</option>
+          </optgroup>
+        </select>
         <button class="mini-btn active" id="btnGlobe3d">🌐 3D Globe</button>
         <button class="mini-btn" id="btnMap2d">🗺 2D Flat Map</button>
         <button class="mini-btn" id="btnNearside">0°E</button>
@@ -371,38 +399,166 @@ const logBox = document.getElementById("logBox");
 const dlRow = document.getElementById("dlRow");
 const viewerFrame = document.getElementById("viewerFrame");
 
-// Real NASA global planetary textures (Moon WAC, Mercury MESSENGER Color, Mars Viking MDIM)
+// Real NASA/ESA/USGS global planetary textures across all 18 Solar System worlds
 const PLANET_ASSETS = {{
   moon: {{
     name: "Moon",
     tex: "/assets/moon_wac_1024.jpg",
     pins: PINS,
-    poleLat: -88,
-    poleLon: 130,
+    poleLat: -88, poleLon: 130,
   }},
   mercury: {{
     name: "Mercury",
     tex: "/assets/mercury_mdis_1024.jpg",
     pins: [
       {{ key: "caloris", name: "Caloris Basin Rim", lat: 30.5, lon: 189.8, tag: "MESSENGER" }},
-      {{ key: "rachmaninoff", name: "Rachmaninoff Basin", lat: 27.7, lon: 57.4, tag: "MESSENGER" }},
-      {{ key: "prokofiev", name: "Prokofiev Polar Ice", lat: 85.0, lon: 63.0, tag: "Polar Ice" }},
-      {{ key: "hokusai", name: "Hokusai Ray Crater", lat: 57.8, lon: 16.6, tag: "MESSENGER" }},
+      {{ key: "prokofiev", name: "Prokofiev Polar Ice", lat: 85.77, lon: 62.9, tag: "Polar Ice" }},
+      {{ key: "rachmaninoff", name: "Rachmaninoff Basin", lat: 27.6, lon: 57.6, tag: "MESSENGER" }},
+      {{ key: "rembrandt", name: "Rembrandt Basin", lat: -32.9, lon: 87.9, tag: "MESSENGER" }},
     ],
-    poleLat: 84,
-    poleLon: 63,
+    poleLat: 84, poleLon: 63,
   }},
   mars: {{
     name: "Mars",
     tex: "/assets/mars_mdim_1024.jpg",
     pins: [
-      {{ key: "jezero", name: "Jezero Crater (Perseverance)", lat: 18.38, lon: 77.58, tag: "THEMIS+MOLA" }},
-      {{ key: "olympus", name: "Olympus Mons Caldera", lat: 18.65, lon: 226.20, tag: "THEMIS+MOLA" }},
-      {{ key: "valles", name: "Valles Marineris", lat: -13.90, lon: 300.80, tag: "THEMIS+MOLA" }},
+      {{ key: "jezero", name: "Jezero Crater (Perseverance)", lat: 18.44, lon: 77.45, tag: "THEMIS+MOLA" }},
       {{ key: "gale", name: "Gale Crater (Curiosity)", lat: -5.40, lon: 137.80, tag: "THEMIS+MOLA" }},
+      {{ key: "olympus", name: "Olympus Mons Caldera", lat: 18.65, lon: 226.20, tag: "THEMIS+MOLA" }},
+      {{ key: "valles", name: "Valles Marineris", lat: -13.40, lon: 299.20, tag: "THEMIS+MOLA" }},
+      {{ key: "korolev", name: "Korolev Water-Ice Crater", lat: 72.80, lon: 164.50, tag: "Ice Crater" }},
     ],
-    poleLat: 82,
-    poleLon: 0,
+    poleLat: 73, poleLon: 164,
+  }},
+  phobos: {{
+    name: "Phobos",
+    tex: "/assets/phobos_1024.jpg",
+    pins: [
+      {{ key: "stickney", name: "Stickney Crater", lat: 1.0, lon: 311.0, tag: "HRSC DEM" }},
+      {{ key: "kepler", name: "Kepler Dorsum", lat: -45.0, lon: 355.0, tag: "HRSC DEM" }},
+    ],
+    poleLat: -45, poleLon: 355,
+  }},
+  ceres: {{
+    name: "1 Ceres",
+    tex: "/assets/ceres_1024.jpg",
+    pins: [
+      {{ key: "occator", name: "Occator (Cerealia Facula)", lat: 19.82, lon: 239.33, tag: "Dawn DTM" }},
+      {{ key: "ahuna", name: "Ahuna Mons Cryovolcano", lat: -10.48, lon: 316.20, tag: "Dawn DTM" }},
+    ],
+    poleLat: 20, poleLon: 239,
+  }},
+  vesta: {{
+    name: "4 Vesta",
+    tex: "/assets/vesta_1024.jpg",
+    pins: [
+      {{ key: "rheasilvia", name: "Rheasilvia 22 km Peak", lat: -71.90, lon: 86.30, tag: "Dawn DTM" }},
+      {{ key: "marcia", name: "Marcia Crater", lat: 8.98, lon: 339.55, tag: "Dawn DTM" }},
+    ],
+    poleLat: -72, poleLon: 86,
+  }},
+  pluto: {{
+    name: "Pluto",
+    tex: "/assets/pluto_1024.jpg",
+    pins: [
+      {{ key: "sputnik", name: "Sputnik Planitia Heart", lat: 25.0, lon: 175.0, tag: "New Horizons" }},
+      {{ key: "wright", name: "Wright Mons Cryovolcano", lat: -21.4, lon: 172.8, tag: "New Horizons" }},
+    ],
+    poleLat: 25, poleLon: 175,
+  }},
+  charon: {{
+    name: "Charon",
+    tex: "/assets/charon_1024.jpg",
+    pins: [
+      {{ key: "serenity", name: "Serenity Chasma", lat: 12.0, lon: 12.0, tag: "New Horizons" }},
+      {{ key: "mordor", name: "Mordor Macula", lat: 65.0, lon: 18.0, tag: "New Horizons" }},
+    ],
+    poleLat: 65, poleLon: 18,
+  }},
+  europa: {{
+    name: "Europa",
+    tex: "/assets/europa_1024.jpg",
+    pins: [
+      {{ key: "conamara", name: "Conamara Chaos", lat: 9.7, lon: 87.3, tag: "Galileo SFS" }},
+      {{ key: "pwyll", name: "Pwyll Ray Crater", lat: -25.2, lon: 88.6, tag: "Galileo SFS" }},
+    ],
+    poleLat: 10, poleLon: 87,
+  }},
+  ganymede: {{
+    name: "Ganymede",
+    tex: "/assets/ganymede_1024.jpg",
+    pins: [
+      {{ key: "galileo", name: "Galileo Regio", lat: 47.0, lon: 230.0, tag: "Galileo SFS" }},
+      {{ key: "uruk", name: "Uruk Sulcus", lat: 0.8, lon: 199.7, tag: "Galileo SFS" }},
+    ],
+    poleLat: 47, poleLon: 230,
+  }},
+  callisto: {{
+    name: "Callisto",
+    tex: "/assets/callisto_1024.jpg",
+    pins: [
+      {{ key: "valhalla", name: "Valhalla Basin", lat: 14.7, lon: 304.0, tag: "Galileo SFS" }},
+      {{ key: "asgard", name: "Asgard Basin", lat: 32.2, lon: 220.1, tag: "Galileo SFS" }},
+    ],
+    poleLat: 15, poleLon: 304,
+  }},
+  io: {{
+    name: "Io",
+    tex: "/assets/io_1024.jpg",
+    pins: [
+      {{ key: "loki", name: "Loki Patera Lava Lake", lat: 13.0, lon: 51.2, tag: "Volcanic SFS" }},
+      {{ key: "tvashtar", name: "Tvashtar Paterae", lat: 62.8, lon: 236.5, tag: "Volcanic SFS" }},
+    ],
+    poleLat: 63, poleLon: 236,
+  }},
+  enceladus: {{
+    name: "Enceladus",
+    tex: "/assets/enceladus_1024.jpg",
+    pins: [
+      {{ key: "damascus", name: "Damascus Sulcus Tiger Stripe", lat: -80.5, lon: 74.0, tag: "Cassini DEM" }},
+      {{ key: "baghdad", name: "Baghdad Sulcus Plume Rift", lat: -84.5, lon: 330.0, tag: "Cassini DEM" }},
+    ],
+    poleLat: -82, poleLon: 74,
+  }},
+  mimas: {{
+    name: "Mimas",
+    tex: "/assets/mimas_1024.jpg",
+    pins: [
+      {{ key: "herschel", name: "Herschel (Death Star)", lat: -1.4, lon: 248.2, tag: "Cassini SFS" }},
+    ],
+    poleLat: -1, poleLon: 248,
+  }},
+  iapetus: {{
+    name: "Iapetus",
+    tex: "/assets/iapetus_1024.jpg",
+    pins: [
+      {{ key: "ridge", name: "Equatorial Mountain Ridge", lat: 0.0, lon: 180.0, tag: "Cassini SFS" }},
+    ],
+    poleLat: 0, poleLon: 180,
+  }},
+  rhea: {{
+    name: "Rhea",
+    tex: "/assets/rhea_1024.jpg",
+    pins: [
+      {{ key: "tirawa", name: "Tirawa Basin", lat: 34.2, lon: 208.3, tag: "Cassini SFS" }},
+    ],
+    poleLat: 34, poleLon: 208,
+  }},
+  dione: {{
+    name: "Dione",
+    tex: "/assets/dione_1024.jpg",
+    pins: [
+      {{ key: "aeneas", name: "Aeneas Crater", lat: 25.9, lon: 313.7, tag: "Cassini SFS" }},
+    ],
+    poleLat: 26, poleLon: 314,
+  }},
+  tethys: {{
+    name: "Tethys",
+    tex: "/assets/tethys_1024.jpg",
+    pins: [
+      {{ key: "odysseus", name: "Odysseus 450 km Basin", lat: 32.8, lon: 231.1, tag: "Cassini SFS" }},
+    ],
+    poleLat: 33, poleLon: 231,
   }},
 }};
 let activePlanet = "moon";
@@ -731,6 +887,8 @@ function selectStudioPlanet(pkey) {{
   document.getElementById("btnPlanetMoon").classList.toggle("active", pkey === "moon");
   document.getElementById("btnPlanetMercury").classList.toggle("active", pkey === "mercury");
   document.getElementById("btnPlanetMars").classList.toggle("active", pkey === "mars");
+  const stSel = document.getElementById("studioPlanetSelect");
+  if (stSel && stSel.value !== pkey) stSel.value = pkey;
   texReady = false;
   moonTexImg.src = pa.tex;
   if (activePins.length > 0) {{
@@ -745,6 +903,8 @@ function selectStudioPlanet(pkey) {{
 document.getElementById("btnPlanetMoon").addEventListener("click", () => selectStudioPlanet("moon"));
 document.getElementById("btnPlanetMercury").addEventListener("click", () => selectStudioPlanet("mercury"));
 document.getElementById("btnPlanetMars").addEventListener("click", () => selectStudioPlanet("mars"));
+const studioPlanetSelect = document.getElementById("studioPlanetSelect");
+if (studioPlanetSelect) studioPlanetSelect.addEventListener("change", (e) => selectStudioPlanet(e.target.value));
 
 latIn.addEventListener("input", drawMoonMap);
 lonIn.addEventListener("input", drawMoonMap);
@@ -872,8 +1032,8 @@ def create_server(host: str = "127.0.0.1", port: int = 8765, work_dir: str | Pat
                 self.wfile.write(index_bytes)
                 return
 
-            if path in ("/assets/moon_wac_1024.jpg", "/assets/mercury_mdis_1024.jpg", "/assets/mars_mdim_1024.jpg"):
-                fname = path.split("/")[-1]
+            if path.startswith("/assets/") and path.endswith(".jpg") and "/" not in path[8:]:
+                fname = path[8:]
                 tex_path = Path(__file__).resolve().parent / "assets" / fname
                 if tex_path.is_file():
                     raw = tex_path.read_bytes()
@@ -905,13 +1065,20 @@ def create_server(host: str = "127.0.0.1", port: int = 8765, work_dir: str | Pat
                 planet = qs.get("planet", ["moon"])[0].strip().lower()
                 lat = float(qs.get("lat", ["20.1908"])[0])
                 lon = float(qs.get("lon", ["30.7717"])[0]) % 360.0
-                if planet in ("mercury", "mars"):
-                    from lunarsfs.data.ode import query_ode_planetary_coverage
+                if planet != "moon":
+                    from lunarsfs.data.global_planet import PLANET_GLOBAL_SPECS
 
-                    ode_p = query_ode_planetary_coverage(planet, lat, lon, radius_deg=0.12, timeout=8)
+                    spec_p = PLANET_GLOBAL_SPECS.get(planet, {})
+                    ode_line = ""
+                    ode_p = None
+                    if planet in ("mercury", "mars"):
+                        from lunarsfs.data.ode import query_ode_planetary_coverage
+
+                        ode_p = query_ode_planetary_coverage(planet, lat, lon, radius_deg=0.12, timeout=8)
+                        ode_line = f"\nNASA ODE Archive: {ode_p.get('summary')}"
                     summary = (
                         f"100% Covered via Virtual Whole-{planet.title()} Engine at ({lat:+.3f}°, {lon:.3f}°E)!\n"
-                        f"NASA ODE Archive: {ode_p.get('summary')}\n"
+                        f"Elevation Prior: {spec_p.get('dem_label', 'Global SFS')} · Imagery: {spec_p.get('primary_layer', ('', 'USGS'))[1]}{ode_line}\n"
                         f"Click 'Stream NASA & Reconstruct 3D' to reconstruct on demand (~1.5 s)!"
                     )
                     self._send_json({"mode": "global", "planet": planet, "summary": summary, "ode": ode_p})

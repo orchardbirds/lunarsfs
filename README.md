@@ -3,8 +3,8 @@
 **Turning Moon shadows into 3D.**
 
 [![PyPI](https://img.shields.io/pypi/v/lunarsfs?color=blue&label=PyPI)](https://pypi.org/project/lunarsfs/)
-[![CI](https://img.shields.io/badge/tests-39%20passing-brightgreen)](#testing)
-[![Live 3D Demo](https://img.shields.io/badge/Live%203D%20Demo-3%20Worlds%20%2B%20ML%20Lab-58a6ff)](https://orchardbirds.github.io/lunarsfs/)
+[![CI](https://img.shields.io/badge/tests-40%20passing-brightgreen)](#testing)
+[![Live 3D Demo](https://img.shields.io/badge/Live%203D%20Demo-18%20Worlds%20%2B%20ML%20Lab-58a6ff)](https://orchardbirds.github.io/lunarsfs/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/orchardbirds/lunarsfs/blob/main/notebooks/quickstart.ipynb)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![PyTorch](https://img.shields.io/badge/PyTorch-MPS%20%7C%20CUDA%20%7C%20CPU-ee4c2c)](pyproject.toml)
@@ -12,7 +12,7 @@
 
 **LunarSFS** is a pure-Python, Apple-Silicon-friendly (`MPS` / `CUDA` / `CPU`) toolkit for **Virtual Whole-Moon 3D reconstruction, differentiable lunar & planetary photometric stereo (Moon, Mercury, Mars, Ceres), real ShadowCam Permanently Shadowed Region (PSR) 1+2-bounce radiosity, NASA Diviner-validated sub-meter water-ice cold-trap thermal modeling, and real-date Artemis mission planning**—streaming real NASA LRO, KPLO, and JAXA Kaguya data with zero USGS ISIS setup.
 
-> **Live Interactive 3D WebGL2 Demo:** **[orchardbirds.github.io/lunarsfs](https://orchardbirds.github.io/lunarsfs/)** (or open [`docs/index.html`](docs/index.html) locally) — spin the **3-World 3D Globe (`🌕 Moon | ☿ Mercury | 🔴 Mars`)**, explore all **13 official NASA Artemis III South Pole Candidate Landing Regions** (glowing emerald pins), run our **`1.03M`-param PyTorch Neural Prior LIVE in your browser via WebAssembly (`🧠 ML Lab` — ~90 ms ONNX inference!)**, drag the **Live 3D Split-Screen Wipe (`NASA LOLA Prior | LunarSFS 3D`)**, inspect **`❄ Ice Cold-Traps (T_max K)`** and **`📡 Earth Comms (DTE %)`**, scrub the **Artemis Mission Ops Clock (UTC)**, and plan **Multi-Waypoint Sample-Return Rover Loops (`↺ Sample Loop`)**! Run `lunarsfs app` locally to click and reconstruct **any spot on the Moon, Mercury, or Mars** in `~1–3 s`.
+> **Live Interactive 3D WebGL2 Demo:** **[orchardbirds.github.io/lunarsfs](https://orchardbirds.github.io/lunarsfs/)** (or open [`docs/index.html`](docs/index.html) locally) — spin the **18-World 3D Solar System Globe** (**Moon, Mercury, Mars, Phobos, 1 Ceres, 4 Vesta, Pluto, Charon, Europa, Ganymede, Callisto, Io, Enceladus, Mimas, Iapetus, Rhea, Dione & Tethys** — **63 swept Solar System regions** + all **13 official NASA Artemis III `8×8 km` South Pole mosaics**!), run our **`1.03M`-param PyTorch Neural Prior LIVE in your browser via WebAssembly (`🧠 ML Lab` — ~90 ms ONNX inference!)**, drag the **Live 3D Split-Screen Wipe**, inspect **`❄ Ice Cold-Traps (T_max K)`** and **`📡 Earth Comms (DTE %)`**, scrub the **Artemis Mission Ops Clock (UTC)**, and plan **Multi-Waypoint Sample-Return Rover Loops (`↺ Sample Loop`)**! Run `lunarsfs app` locally to click and reconstruct **any spot on any of the 18 worlds** in `~1–3 s`.
 
 ![LunarSFS Live 360° Lunar Day Relighting](docs/assets/lunarsfs_relight.gif)
 

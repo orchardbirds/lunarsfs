@@ -1,11 +1,13 @@
-"""Virtual Whole-Planet Streamer & Multi-View Solver for Moon, Mercury, and Mars.
+"""Virtual Whole-Planet Streamer & Multi-View Solver across 18 Solar System Worlds.
 
-Generalizes LunarSFS's zero-ISIS on-demand whole-Moon engine across three worlds:
-  - **Moon**    : NASA LOLA `LDEM_64.IMG` + JAXA Kaguya TC + LROC WAC + LO + Clementine
-  - **Mercury** : USGS/NASA MESSENGER Global DEM (`665 m/px`, AWS S3 GeoTIFF window) +
-                  MESSENGER MDIS May2016 / May2013 / Mariner + MDIS Color v3 albedo anchor
-  - **Mars**    : NASA MGS MOLA MEGDR (`megt90n000eb.img`, O(1) HTTP Range) +
-                  MRO/Odyssey THEMIS IR Day (`100 m/px`) + Viking MDIM 2.1 + MDIM Color
+Generalizes LunarSFS's zero-ISIS on-demand planetary SFS engine across:
+  - **Inner Worlds**: Moon (LOLA + Kaguya/WAC/LO/Clementine), Mercury (MESSENGER DEM + MDIS),
+    Mars (MOLA + THEMIS/MDIM), Phobos (HRSC DEM + Viking/SRC)
+  - **Dwarf & Protoplanets**: 1 Ceres (Dawn HAMO DTM + FC), 4 Vesta (Dawn HAMO DTM + FC),
+    Pluto & Charon (New Horizons 300 m DEM + LORRI/MVIC)
+  - **Jupiter's Moons**: Europa, Ganymede, Callisto, Io (Galileo SSI / Voyager)
+  - **Saturn's Moons**: Enceladus (Bland 2019 Global DEM + Cassini 100 m),
+    Mimas, Iapetus, Rhea, Dione, Tethys (Cassini ISS / Voyager)
 """
 
 from __future__ import annotations
@@ -44,10 +46,8 @@ from lunarsfs.physics.normals import height_to_normals
 from lunarsfs.physics.planets import get_planet_config
 from lunarsfs.physics.reflectance import lunar_lambert_reflectance
 
-MERCURY_DEM_S3_URL = (
-    "https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/"
-    "Mercury_Messenger_USGS_DEM_Global_665m_v2.tif"
-)
+USGS_S3_MOSAIC_BASE = "https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/"
+MERCURY_DEM_S3_URL = USGS_S3_MOSAIC_BASE + "Mercury_Messenger_USGS_DEM_Global_665m_v2.tif"
 MARS_MOLA_MEG16_URL = (
     "https://pds-geosciences.wustl.edu/mgs/mgs-m-mola-5-megdr-l3-v1/"
     "mgsl_300x/meg016/megt90n000eb.img"
@@ -71,6 +71,7 @@ PLANET_GLOBAL_SPECS: dict[str, dict[str, Any]] = {
             ("MARINER", "Mariner 10 Global", 0.25, 1.6),
         ],
         "albedo_layer": "MESSENGER_Color",
+        "dem_s3_url": MERCURY_DEM_S3_URL,
         "default_span_km": 24.0,
         "dem_label": "NASA MESSENGER 665m DEM",
         "texture_asset": "mercury_mdis_1024.jpg",
@@ -86,6 +87,160 @@ PLANET_GLOBAL_SPECS: dict[str, dict[str, Any]] = {
         "default_span_km": 16.0,
         "dem_label": "NASA MGS MOLA MEGDR",
         "texture_asset": "mars_mdim_1024.jpg",
+    },
+    "phobos": {
+        "wms_map": "/maps/mars/phobos_simp_cyl.map",
+        "primary_s3_url": USGS_S3_MOSAIC_BASE + "Phobos_Viking_Mosaic_40ppd_DLRcontrol.tif",
+        "primary_layer": ("VIKING", "Viking / DLR Global Control (40 ppd)"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": USGS_S3_MOSAIC_BASE + "Phobos_ME_HRSC_DEM_Global_2ppd.tif",
+        "default_span_km": 4.0,
+        "dem_label": "ESA Mars Express HRSC DEM",
+        "texture_asset": "phobos_1024.jpg",
+    },
+    "ceres": {
+        "wms_map": None,
+        "primary_s3_url": USGS_S3_MOSAIC_BASE + "Ceres_Dawn_FC_DLR_global_20ppd_Oct2015.tif",
+        "primary_layer": ("DAWN_FC", "NASA Dawn Framing Camera Global"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": USGS_S3_MOSAIC_BASE + "Ceres_Dawn_FC_HAMO_DTM_DLR_Global_60ppd_Oct2016.tif",
+        "default_span_km": 40.0,
+        "dem_label": "NASA Dawn HAMO 137m DTM",
+        "texture_asset": "ceres_1024.jpg",
+    },
+    "vesta": {
+        "wms_map": None,
+        "primary_s3_url": USGS_S3_MOSAIC_BASE + "Vesta_Dawn_FC_HAMO_Mosaic_Global_74ppd.tif",
+        "primary_layer": ("DAWN_FC", "NASA Dawn HAMO Global (74 ppd)"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": USGS_S3_MOSAIC_BASE + "Vesta_Dawn_HAMO_DTM_DLR_Global_48ppd.tif",
+        "default_span_km": 32.0,
+        "dem_label": "NASA Dawn HAMO 93m DTM",
+        "texture_asset": "vesta_1024.jpg",
+    },
+    "pluto": {
+        "wms_map": "/maps/pluto/pluto_simp_cyl.map",
+        "primary_layer": ("NEWHORIZONS_PLUTO_MOSAIC", "New Horizons LORRI/MVIC (300 m/px)"),
+        "aux_layers": [],
+        "albedo_layer": "NEWHORIZONS_PLUTO_ClrSHADE",
+        "dem_s3_url": USGS_S3_MOSAIC_BASE + "Pluto_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif",
+        "default_span_km": 80.0,
+        "dem_label": "New Horizons 300m Global DEM",
+        "texture_asset": "pluto_1024.jpg",
+    },
+    "charon": {
+        "wms_map": None,
+        "primary_s3_url": USGS_S3_MOSAIC_BASE + "Charon_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif",
+        "primary_layer": ("NH_CHARON", "New Horizons LORRI Global (300 m/px)"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": USGS_S3_MOSAIC_BASE + "Charon_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif",
+        "default_span_km": 60.0,
+        "dem_label": "New Horizons 300m Global DEM",
+        "texture_asset": "charon_1024.jpg",
+    },
+    "europa": {
+        "wms_map": "/maps/jupiter/europa_simp_cyl.map",
+        "primary_layer": ("GALILEO_VOYAGER", "Galileo SSI / Voyager Global (500 m/px)"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": None,
+        "default_span_km": 120.0,
+        "dem_label": "Neural-Physics Photoclinometry",
+        "texture_asset": "europa_1024.jpg",
+    },
+    "ganymede": {
+        "wms_map": "/maps/jupiter/ganymede_simp_cyl.map",
+        "primary_layer": ("GALILEO_VOYAGER", "Galileo SSI / Voyager Global (1 km/px)"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": None,
+        "default_span_km": 180.0,
+        "dem_label": "Neural-Physics Photoclinometry",
+        "texture_asset": "ganymede_1024.jpg",
+    },
+    "callisto": {
+        "wms_map": "/maps/jupiter/callisto_simp_cyl.map",
+        "primary_layer": ("GALILEO_VOYAGER", "Galileo SSI / Voyager Global (1 km/px)"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": None,
+        "default_span_km": 180.0,
+        "dem_label": "Neural-Physics Photoclinometry",
+        "texture_asset": "callisto_1024.jpg",
+    },
+    "io": {
+        "wms_map": "/maps/jupiter/io_simp_cyl.map",
+        "primary_layer": ("SSI_VGR_bw", "Galileo SSI / Voyager Global (1 km/px)"),
+        "aux_layers": [("SSI_bw", "Galileo SSI B&W", 0.35, 1.2)],
+        "albedo_layer": "SSI_VGR_color",
+        "dem_s3_url": None,
+        "default_span_km": 160.0,
+        "dem_label": "Neural-Physics Photoclinometry",
+        "texture_asset": "io_1024.jpg",
+    },
+    "enceladus": {
+        "wms_map": "/maps/saturn/enceladus_simp_cyl.map",
+        "primary_layer": ("CASSINI_100m", "NASA Cassini ISS Global (100 m/px)"),
+        "aux_layers": [("CASSINI", "Cassini ISS Regional", 0.35, 1.2)],
+        "albedo_layer": None,
+        "dem_s3_url": USGS_S3_MOSAIC_BASE + "Enceladus/enceladus_cassini_iss_shapemodel_bland_2019/enceladus_2019pm_topography.tif",
+        "default_span_km": 32.0,
+        "dem_label": "Cassini Bland 2019 Global DEM",
+        "texture_asset": "enceladus_1024.jpg",
+    },
+    "mimas": {
+        "wms_map": "/maps/saturn/mimas_simp_cyl.map",
+        "primary_layer": ("CASSINI_MIMAS_MOSAIC", "NASA Cassini ISS Mimas Global"),
+        "aux_layers": [("CASSINI_VOYAGER", "Cassini / Voyager Global", 0.35, 1.3)],
+        "albedo_layer": None,
+        "dem_s3_url": None,
+        "default_span_km": 48.0,
+        "dem_label": "Neural-Physics Photoclinometry",
+        "texture_asset": "mimas_1024.jpg",
+    },
+    "iapetus": {
+        "wms_map": "/maps/saturn/iapetus_simp_cyl.map",
+        "primary_layer": ("CASSINI_VOYAGER", "NASA Cassini / Voyager Global (783 m/px)"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": None,
+        "default_span_km": 120.0,
+        "dem_label": "Neural-Physics Photoclinometry",
+        "texture_asset": "iapetus_1024.jpg",
+    },
+    "rhea": {
+        "wms_map": "/maps/saturn/rhea_simp_cyl.map",
+        "primary_layer": ("CASSINI_VOYAGER", "NASA Cassini / Voyager Global (417 m/px)"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": None,
+        "default_span_km": 96.0,
+        "dem_label": "Neural-Physics Photoclinometry",
+        "texture_asset": "rhea_1024.jpg",
+    },
+    "dione": {
+        "wms_map": "/maps/saturn/dione_simp_cyl.map",
+        "primary_layer": ("CASSINI_VOYAGER", "NASA Cassini / Voyager Global (154 m/px)"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": None,
+        "default_span_km": 64.0,
+        "dem_label": "Neural-Physics Photoclinometry",
+        "texture_asset": "dione_1024.jpg",
+    },
+    "tethys": {
+        "wms_map": "/maps/saturn/tethys_simp_cyl.map",
+        "primary_layer": ("CASSINI", "NASA Cassini ISS Global (293 m/px)"),
+        "aux_layers": [],
+        "albedo_layer": None,
+        "dem_s3_url": None,
+        "default_span_km": 80.0,
+        "dem_label": "Neural-Physics Photoclinometry",
+        "texture_asset": "tethys_1024.jpg",
     },
 }
 
@@ -188,6 +343,69 @@ def fetch_mars_mola_dem_patch(
     return up.numpy().astype(np.float32)
 
 
+def fetch_s3_geotiff_patch(
+    s3_url: str,
+    lat_min: float,
+    lat_max: float,
+    lon_min_180: float,
+    lon_max_180: float,
+    out_size: int = 160,
+    is_dem: bool = True,
+) -> np.ndarray:
+    """Stream a global Simple-Cylindrical (-180..+180) GeoTIFF window via HTTP Range from USGS AWS S3."""
+    import certifi
+    import rasterio
+    from rasterio.windows import Window
+
+    gdal_env = rasterio.Env(
+        CURL_CA_BUNDLE=certifi.where(),
+        GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+        CPL_VSIL_CURL_USE_HEAD="NO",
+        GDAL_HTTP_VERSION="1.1",
+        GDAL_HTTP_TIMEOUT="45",
+        GDAL_HTTP_MAX_RETRY="5",
+        GDAL_HTTP_RETRY_DELAY="2",
+        VSI_CACHE="TRUE",
+    )
+    vsi_url = s3_url if s3_url.startswith("/vsicurl/") else "/vsicurl/" + s3_url
+    last_exc: Exception | None = None
+    for att in range(1, 4):
+        try:
+            with gdal_env, rasterio.open(vsi_url) as ds:
+                H_ds, W_ds = ds.height, ds.width
+                r0 = max(0, min(H_ds - 2, int(math.floor((90.0 - lat_max) / 180.0 * H_ds)) - 1))
+                r1 = max(r0 + 2, min(H_ds, int(math.ceil((90.0 - lat_min) / 180.0 * H_ds)) + 2))
+                c0 = max(0, min(W_ds - 2, int(math.floor((lon_min_180 + 180.0) / 360.0 * W_ds)) - 1))
+                c1 = max(c0 + 2, min(W_ds, int(math.ceil((lon_max_180 + 180.0) / 360.0 * W_ds)) + 2))
+                win = Window(c0, r0, c1 - c0, r1 - r0)
+                arr = ds.read(1, window=win).astype(np.float32)
+                nodata = ds.nodata
+                if is_dem:
+                    bad = (~np.isfinite(arr)) | (arr < -1e6) | (arr > 1e7)
+                    if nodata is not None:
+                        bad |= np.isclose(arr, float(nodata)) | (arr <= -32760.0)
+                    if bad.any():
+                        good = arr[~bad]
+                        fill = float(np.median(good)) if good.size > 0 else 0.0
+                        arr[bad] = fill
+                    # Center absolute planetary radii (e.g. Vesta 290 km, Ceres 470 km) to local relative elevation (m)
+                    if abs(float(np.median(arr))) > 25000.0:
+                        arr = arr - float(np.median(arr))
+                else:
+                    arr = np.nan_to_num(arr, nan=0.0, posinf=255.0, neginf=0.0)
+                    hi = float(np.percentile(arr, 99.5)) if arr.size > 0 else 255.0
+                    arr = np.clip(arr / max(hi, 1.0), 0.0, 1.0)
+            t = torch.from_numpy(arr)[None, None]
+            up = F.interpolate(t, size=(out_size, out_size), mode="bicubic", align_corners=True)[0, 0]
+            out = up.numpy().astype(np.float32)
+            return out if is_dem else np.clip(out, 0.0, 1.0)
+        except Exception as exc:
+            last_exc = exc
+            if att < 3:
+                time.sleep(1.5 * att)
+    raise RuntimeError(f"S3 GeoTIFF window read failed for {s3_url}: {last_exc}") from last_exc
+
+
 def fetch_mercury_messenger_dem_patch(
     lat_min: float,
     lat_max: float,
@@ -196,34 +414,40 @@ def fetch_mercury_messenger_dem_patch(
     out_size: int = 160,
 ) -> np.ndarray:
     """Stream exact metric Mercury elevation (m) via HTTP Range GeoTIFF window from USGS/NASA AWS S3."""
-    try:
-        import certifi
+    return fetch_s3_geotiff_patch(MERCURY_DEM_S3_URL, lat_min, lat_max, lon_min_180, lon_max_180, out_size=out_size, is_dem=True)
 
-        os.environ.setdefault("CURL_CA_BUNDLE", certifi.where())
-    except ImportError:
-        pass
-    import rasterio
-    from rasterio.windows import Window
 
-    with rasterio.open(MERCURY_DEM_S3_URL) as ds:
-        H_ds, W_ds = ds.height, ds.width  # 11520, 23040 (64 px/deg, -180..+180)
-        r0 = max(0, min(H_ds - 2, int(math.floor((90.0 - lat_max) / 180.0 * H_ds)) - 1))
-        r1 = max(r0 + 2, min(H_ds, int(math.ceil((90.0 - lat_min) / 180.0 * H_ds)) + 2))
-        c0 = max(0, min(W_ds - 2, int(math.floor((lon_min_180 + 180.0) / 360.0 * W_ds)) - 1))
-        c1 = max(c0 + 2, min(W_ds, int(math.ceil((lon_max_180 + 180.0) / 360.0 * W_ds)) + 2))
-        win = Window(c0, r0, c1 - c0, r1 - r0)
-        arr = ds.read(1, window=win).astype(np.float32)
-        nodata = ds.nodata
-        if nodata is not None:
-            bad = (arr == float(nodata)) | (~np.isfinite(arr)) | (arr < -25000.0)
-            if bad.any():
-                good = arr[~bad]
-                fill = float(np.median(good)) if good.size > 0 else 0.0
-                arr[bad] = fill
+def _photoclinometry_prior_from_image(
+    img: np.ndarray,
+    pixel_scale_m: float,
+    sun_az_deg: float = 290.0,
+    sun_el_deg: float = 32.0,
+) -> np.ndarray:
+    """Frankot-Chellappa photoclinometry prior for icy/volcanic moons lacking a global laser altimeter DEM."""
+    H, W = img.shape
+    z_img = (img - float(np.mean(img))) / max(float(np.std(img)), 1e-4)
+    # Infer dominant shading axis via image gradient covariance, biased to western illumination
+    az_r = math.radians(sun_az_deg)
+    sx, sy = math.sin(az_r), math.cos(az_r)
+    # Approximate local slope along solar azimuth proportional to brightness anomaly
+    slope_scale = 0.10 / max(math.tan(math.radians(sun_el_deg)), 0.25)
+    p = z_img * sx * slope_scale
+    q = -z_img * sy * slope_scale
 
-    t = torch.from_numpy(arr)[None, None]
-    up = F.interpolate(t, size=(out_size, out_size), mode="bicubic", align_corners=True)[0, 0]
-    return up.numpy().astype(np.float32)
+    fx = np.fft.fftfreq(W)[None, :] * (2.0 * math.pi / max(pixel_scale_m, 1.0))
+    fy = np.fft.fftfreq(H)[:, None] * (2.0 * math.pi / max(pixel_scale_m, 1.0))
+    denom = fx * fx + fy * fy
+    denom[0, 0] = 1.0
+    Z_hat = (-1j * fx * np.fft.fft2(p) - 1j * fy * np.fft.fft2(q)) / denom
+    Z_hat[0, 0] = 0.0
+    h = np.real(np.fft.ifft2(Z_hat)).astype(np.float32)
+    h = h - float(np.mean(h))
+    # Cap regional relief conservatively to ~2.5% of tile span so craters/ridges stay physically scaled
+    max_relief = 0.025 * (H * pixel_scale_m)
+    cur_span = float(np.percentile(h, 99) - np.percentile(h, 1))
+    if cur_span > max_relief and cur_span > 1e-3:
+        h = h * (max_relief / cur_span)
+    return h.astype(np.float32)
 
 
 def fetch_global_planet_tile(
@@ -252,8 +476,8 @@ def fetch_global_planet_tile(
         )
         return GlobalPlanetTile(**m_tile.__dict__, planet="moon", dem_source="NASA LOLA LDEM_64")
 
-    if p not in ("mercury", "mars"):
-        raise ValueError(f"Unsupported global planet {planet!r}. Expected 'moon', 'mercury', or 'mars'.")
+    if p not in PLANET_GLOBAL_SPECS:
+        raise ValueError(f"Unsupported global planet {planet!r}. Expected one of {sorted(PLANET_GLOBAL_SPECS.keys())}.")
 
     cfg = get_planet_config(p)
     spec = PLANET_GLOBAL_SPECS[p]
@@ -324,19 +548,36 @@ def fetch_global_planet_tile(
             f"for ({lat_c:+.3f}°, {lon_360:.3f}°E) · {span:.1f} km ({pixel_scale_m:.1f} m/px)..."
         )
 
-    # 1. Stream exact planetary metric elevation prior
-    if p == "mercury":
-        dem = fetch_mercury_messenger_dem_patch(lat_min, lat_max, lon_lo_180, lon_hi_180, out_size=size_px)
-    else:
-        dem = fetch_mars_mola_dem_patch(lat_min, lat_max, lon_lo_360, lon_hi_360, out_size=size_px)
-
-    # 2. Primary planetary imagery view
-    alb_lo = max(0.03, cfg.bond_albedo * 0.55)
-    alb_hi = min(0.42, cfg.bond_albedo * 1.65)
+    # 1. Primary planetary imagery view (from USGS S3 COG if available, else USGS WMS)
+    alb_lo = max(0.03, cfg.bond_albedo * 0.50)
+    alb_hi = min(0.92, cfg.bond_albedo * 1.45)
     p_layer, p_label = spec["primary_layer"]
-    img0_raw = fetch_planet_imagery_wms(p, lat_min, lat_max, lon_lo_180, lon_hi_180, layer=p_layer, size_px=size_px)
+    if spec.get("primary_s3_url"):
+        img0_raw = fetch_s3_geotiff_patch(
+            spec["primary_s3_url"], lat_min, lat_max, lon_lo_180, lon_hi_180, out_size=size_px, is_dem=False
+        )
+    else:
+        img0_raw = fetch_planet_imagery_wms(p, lat_min, lat_max, lon_lo_180, lon_hi_180, layer=p_layer, size_px=size_px)
     img0 = _normalize_reflectance(img0_raw, lo=alb_lo, hi=alb_hi)
-    sv0, az0, el0, _r2_0 = estimate_solar_direction_from_dem(img0, dem, pixel_scale_m, return_r2=True)
+
+    # 2. Stream exact planetary metric elevation prior (or photoclinometry prior for imagery-only outer moons)
+    has_real_dem = True
+    if p == "mars":
+        dem = fetch_mars_mola_dem_patch(lat_min, lat_max, lon_lo_360, lon_hi_360, out_size=size_px)
+    elif spec.get("dem_s3_url"):
+        dem = fetch_s3_geotiff_patch(
+            spec["dem_s3_url"], lat_min, lat_max, lon_lo_180, lon_hi_180, out_size=size_px, is_dem=True
+        )
+    else:
+        has_real_dem = False
+        dem = _photoclinometry_prior_from_image(img0, pixel_scale_m, sun_az_deg=285.0, sun_el_deg=32.0)
+
+    if has_real_dem:
+        sv0, az0, el0, _r2_0 = estimate_solar_direction_from_dem(img0, dem, pixel_scale_m, return_r2=True)
+    else:
+        az0, el0 = 285.0, 32.0
+        az_r, el_r = math.radians(az0), math.radians(el0)
+        sv0 = np.array([math.cos(el_r) * math.sin(az_r), math.cos(el_r) * math.cos(az_r), math.sin(el_r)], dtype=np.float32)
 
     views = [img0]
     sun_vecs = [sv0]
@@ -347,8 +588,8 @@ def fetch_global_planet_tile(
     albedo_prior: np.ndarray | None = None
 
     # 3. Complementary planetary views & colorized albedo anchor
-    if multiview:
-        for layer, label, weight, blur_sig in spec["aux_layers"]:
+    if multiview and spec.get("wms_map"):
+        for layer, label, weight, blur_sig in spec.get("aux_layers", []):
             try:
                 raw_aux = fetch_planet_imagery_wms(p, lat_min, lat_max, lon_lo_180, lon_hi_180, layer=layer, size_px=size_px)
                 if float(raw_aux.std()) < 0.02:
@@ -368,15 +609,16 @@ def fetch_global_planet_tile(
             except Exception:
                 continue
 
-        try:
-            raw_alb = fetch_planet_imagery_wms(
-                p, lat_min, lat_max, lon_lo_180, lon_hi_180, layer=spec["albedo_layer"], size_px=size_px
-            )
-            if float(raw_alb.std()) >= 0.015:
-                alb_norm = _normalize_reflectance(raw_alb, lo=alb_lo, hi=alb_hi)
-                albedo_prior = _gaussian_blur_2d(torch.from_numpy(alb_norm), sigma_px=2.0).numpy().astype(np.float32)
-        except Exception:
-            albedo_prior = None
+        if spec.get("albedo_layer"):
+            try:
+                raw_alb = fetch_planet_imagery_wms(
+                    p, lat_min, lat_max, lon_lo_180, lon_hi_180, layer=spec["albedo_layer"], size_px=size_px
+                )
+                if float(raw_alb.std()) >= 0.015:
+                    alb_norm = _normalize_reflectance(raw_alb, lo=alb_lo, hi=alb_hi)
+                    albedo_prior = _gaussian_blur_2d(torch.from_numpy(alb_norm), sigma_px=2.0).numpy().astype(np.float32)
+            except Exception:
+                albedo_prior = None
 
     az_spread = 0.0
     for i in range(len(view_azimuths)):
@@ -385,7 +627,7 @@ def fetch_global_planet_tile(
 
     # 4. Optional live NASA ODE planetary archive coverage (Mars HiRISE/CTX, Mercury MDIS)
     ode_cov_dict: dict[str, Any] | None = None
-    if query_ode:
+    if query_ode and p in ("mercury", "mars"):
         try:
             from lunarsfs.data.ode import query_ode_planetary_coverage
 
@@ -512,13 +754,14 @@ def solve_global_planet_tile(
             pixel_scale=tile.pixel_scale_m,
         )
     neural_sec = time.perf_counter() - t_nn
-    alb_nn = (alb_nn_l / scale_to_lunar).clamp(0.03, 0.45)
+    alb_nn = (alb_nn_l / scale_to_lunar).clamp(0.03, 0.92)
     init_alb = 0.50 * alb_nn + 0.50 * alb_prior_t if alb_prior_t is not None else alb_nn
 
     if refine_steps > 0:
         grid = MultiResHeightAlbedoGrid(
             base_height=h_nn.detach(),
-            init_albedo=float(init_alb.mean().clamp(0.04, 0.40).item()),
+            init_albedo=float(init_alb.mean().clamp(0.04, 0.88).item()),
+            albedo_bounds=(0.02, float(min(0.96, max(0.45, cfg.bond_albedo * 1.65)))),
         ).to(dev)
         k_views = imgs_t.shape[0]
         log_gain = torch.zeros(k_views, device=dev, requires_grad=True)

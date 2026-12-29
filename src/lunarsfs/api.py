@@ -29,7 +29,7 @@ from lunarsfs.models.neural_prior import (
     reconstruct_with_neural_prior,
 )
 from lunarsfs.models.uncertainty import EnsembleUQResult, solve_ensemble_uq
-from lunarsfs.physics.planets import compute_planetary_thermal_map
+from lunarsfs.physics.planets import compute_planetary_thermal_map, list_supported_planets
 from lunarsfs.physics.thermal import compute_dte_visibility_map, compute_local_thermal_map
 from lunarsfs.shadowcam_psr import solve_real_shadowcam_psr
 from lunarsfs.solver import SolverConfig
@@ -105,8 +105,9 @@ def reconstruct_coordinates(
         raise ValueError(f"Latitude must be within [-90, 90] degrees (got {lat}).")
 
     planet_l = planet.strip().lower()
-    if planet_l not in {"moon", "mercury", "mars"}:
-        raise ValueError(f"Unsupported planet {planet!r}; expected 'moon', 'mercury', or 'mars'.")
+    supported = set(list_supported_planets())
+    if planet_l not in supported:
+        raise ValueError(f"Unsupported planet {planet!r}; expected one of {sorted(supported)}.")
 
     dev = get_device(device)
     chosen_mode = "global" if planet_l != "moon" else resolve_reconstruction_mode(lat, mode)
