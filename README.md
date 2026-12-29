@@ -3,16 +3,16 @@
 **Turning Moon shadows into 3D.**
 
 [![PyPI](https://img.shields.io/pypi/v/lunarsfs?color=blue&label=PyPI)](https://pypi.org/project/lunarsfs/)
-[![CI](https://img.shields.io/badge/tests-25%20passing-brightgreen)](#testing)
+[![CI](https://img.shields.io/badge/tests-32%20passing-brightgreen)](#testing)
 [![Live 3D Demo](https://img.shields.io/badge/Live%203D%20Demo-7%20Lunar%20Sites-58a6ff)](https://orchardbirds.github.io/lunarsfs/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/orchardbirds/lunarsfs/blob/main/notebooks/quickstart.ipynb)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![PyTorch](https://img.shields.io/badge/PyTorch-MPS%20%7C%20CUDA%20%7C%20CPU-ee4c2c)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**LunarSFS** is a pure-Python, Apple-Silicon-friendly (`MPS` / `CUDA` / `CPU`) toolkit for **differentiable lunar photometric stereo, sub-meter 3D reconstruction, real ShadowCam Permanently Shadowed Region (PSR) 1+2-bounce radiosity, sub-meter water-ice cold-trap thermal modeling, and uncertainty-aware Artemis mission planning**—streaming real NASA LRO & KPLO spacecraft data with zero USGS ISIS setup.
+**LunarSFS** is a pure-Python, Apple-Silicon-friendly (`MPS` / `CUDA` / `CPU`) toolkit for **Virtual Whole-Moon 3D reconstruction, differentiable lunar & planetary photometric stereo (Moon, Mercury, Mars, Ceres), real ShadowCam Permanently Shadowed Region (PSR) 1+2-bounce radiosity, NASA Diviner-validated sub-meter water-ice cold-trap thermal modeling, and real-date Artemis mission planning**—streaming real NASA LRO, KPLO, and JAXA Kaguya data with zero USGS ISIS setup.
 
-> **Live Interactive 3D WebGL2 Demo:** **[orchardbirds.github.io/lunarsfs](https://orchardbirds.github.io/lunarsfs/)** (or open [`docs/index.html`](docs/index.html) locally) — orbit **7 real & benchmark lunar sites** in 3D at 60 FPS, drag the **Live 3D Split-Screen Wipe (`NASA LOLA Prior | LunarSFS 3D`)**, inspect **`❄ Ice Cold-Traps (T_max K)`** and **`📡 Earth Comms (DTE %)`**, and run the uncertainty-aware **Artemis Rover A\* Mission Simulator** (VIPER/LTV battery SoC, thermal cold-soak, and direct-Earth vs. relay comms).
+> **Live Interactive 3D WebGL2 Demo:** **[orchardbirds.github.io/lunarsfs](https://orchardbirds.github.io/lunarsfs/)** (or open [`docs/index.html`](docs/index.html) locally) — orbit **7 real & benchmark lunar sites** in 3D at 60 FPS, drag the **Live 3D Split-Screen Wipe (`NASA LOLA Prior | LunarSFS 3D`)**, inspect **`❄ Ice Cold-Traps (T_max K)`** and **`📡 Earth Comms (DTE %)`**, scrub the **Artemis Mission Ops Clock (UTC)** with live Sun/Earth ephemeris, and run **Multi-Waypoint Sample-Return Rover Loops (`↺ Sample Loop`)**! Run `lunarsfs app` locally for the **3D Spin-the-Moon Globe** to click and reconstruct **any spot across all 37.9M km² of the Moon** in ~2 seconds.
 
 ![LunarSFS Live 360° Lunar Day Relighting](docs/assets/lunarsfs_relight.gif)
 
@@ -53,6 +53,21 @@ Coupling our 1+2-bounce macro-wall radiosity engine with Stefan–Boltzmann radi
 | **Shoemaker PSR** | **`53.8 K`** (`43.3–65.6 K`) | `43.6 K` | **`100.0%`** | `14.2%` | Wide 51 km crater catches brief peak-libration Earth windows |
 | **Artemis III Connecting Ridge** | `243.0 K` (`48.6–320.5 K`) | `131.3 K` | `0.1%` (`48.6 K` LPSR) | **`42.9%` peak** | Sunlit ridge spine with direct Earth radio link right beside an official NASA LPSR cold trap |
 
+#### Direct Validation Against Real NASA LRO Diviner & Mini-RF Radar (`T_max r = 0.9994`)
+Beyond literature bounds, `lunarsfs.data.diviner` validates our radiative-equilibrium thermophysics directly against real NASA PDS **LRO Diviner Polar Radiometer Products (`DLRE_PRP_SOUTH.TAB`)** and **Mini-RF S-band Circular Polarization Ratio (`CPR`)** across Shackleton, Faustini, Shoemaker, and Artemis III Connecting Ridge: **`T_max` Pearson `r = 0.9994`**, **`T_avg` `r = 0.9952` (`MAE = 3.7 K`)** with zero fitted parameters!
+
+![Direct Real NASA LRO Diviner & Mini-RF Validation](docs/assets/diviner_validation.png)
+
+#### Virtual Whole Moon + 3D Spin-the-Moon Globe (`100%` of the Moon on Click)
+`lunarsfs.data.global_moon` streams **`O(1)` HTTP Range slices of NASA LOLA `LDEM_64.IMG`** + **10 m/px JAXA Kaguya Terrain Camera Ortho (`KaguyaTC_Ortho`)** via USGS WMS, automatically recovers local solar azimuth by regressing imagery against LOLA normals, and reconstructs **any `(lat, lon)` on the Nearside, Farside, Highlands, Maria, or Poles** in `~2–3 s` on Apple Silicon `MPS`:
+- **Tycho Crater Central Peak (`-43.31°`, `348.64°E`, Nearside)**: `3.03 s` (`sun az = 287°`, sub-LOLA relief RMS `7.10 m`, `Peak Temp = 378.5 K`, `Earth DTE = 100%`).
+- **Tsiolkovskiy Crater (`-20.40°`, `129.10°E`, Farside)**: `2.08 s` (`sun az = 108°`, sub-LOLA relief RMS `5.38 m`, `Peak Temp = 379.5 K`, **`Earth DTE = 0%`** radio-quiet farside).
+
+#### Multi-World Planetary Physics (Moon · Mercury · Mars · 1 Ceres)
+`lunarsfs.physics.planets` generalizes the differentiable BRDF, radiosity, and thermal solvers across the solar system—modeling **Mercury's `517.6 K` polar thermal cliff** (`86.6–604.2 K`, `13.8%` cold traps), **Mars `0.25 m/px` HiRISE Hapke SFS** (`-70.9%` RMSE), and **1 Ceres Occator Crater** bright-spot albedo/topography disentanglement:
+
+![Multi-World Planetary Photometric Stereo & Thermophysics](docs/assets/multiworld_planetary_sfs.png)
+
 #### Differentiable Hapke (1981/2012) BRDF & Off-Nadir 3D Relief Parallax
 - **Hapke Photometric Model (`SolverConfig(reflectance_model="hapke")`):** Differentiable single-scattering albedo, Chandrasekhar $H$-functions, opposition surge $B(g)$, and macroscopic surface roughness $\bar{\theta}$—boosting real Apollo 17 held-out LROC NAC relight PSNR by **`+2.53 dB`** (`20.41 → 22.94 dB`).
 - **Off-Nadir 3D Relief Parallax (`project_off_nadir_parallax`):** Differentiably models elevation-dependent view-ray parallax under off-nadir spacecraft slews ($\pm 18^\circ$), cutting steep-crater height RMSE by **`-37.4%`** (`1.156 m → 0.723 m`) compared to rigid 2D shift alignment.
@@ -73,6 +88,7 @@ A `1.03M`-parameter permutation-invariant sun-conditioned U-Net (`lunarsfs.model
 | **Zero-Shot Real Apollo 11 (`0.40 m/px`)** — Coarse Prior | `24.22 dB` | `0.065` | — | — |
 | **Zero-Shot Real Apollo 11** — Single-Image (`K=1`) Neural | `26.30 dB` (`+2.08 dB`) | `0.633` *(9.7× prior)* | **`90 ms`** | **`141×`** |
 | **Zero-Shot Real Apollo 11** — **Hybrid Neural + 35 Steps** | **`30.07 dB`** *(beats 180-step `29.98 dB`)* | **`0.723`** | **`2.54 s`** | **`5.0×`** |
+| **Zero-Shot Real Shackleton PSR** — **ShadowCam Bounce UNet + 35 Steps** | **`32.55 dB`** *(beats 180-step `31.74 dB`)* | **`0.973`** | **`1.73 s`** | **`5.0×`** |
 
 ---
 
@@ -132,13 +148,14 @@ pip install -e ".[dev,geospatial]"
 ### CLI Commands & Interactive Web App
 
 ```bash
-# Launch LunarSFS Studio — interactive "Click Any Spot on the Moon" web app (http://127.0.0.1:8765)
+# Launch LunarSFS Studio — 3D Spin-the-Moon Globe web app (http://127.0.0.1:8765)
 lunarsfs app
 
-# Reconstruct ANY lunar (lat, lon) coordinate from live NASA orbital data -> GeoTIFF + .glb + 3D WebGL viewer
-lunarsfs reconstruct --lat 20.1908 --lon 30.7717          # Auto-selects LROC NAC photometric stereo
-lunarsfs reconstruct --lat -89.67 --lon 129.78            # Auto-selects South Pole ShadowCam PSR radiosity
-lunarsfs reconstruct --lat 7.50 --lon 301.00 --snap-nearest
+# Reconstruct ANY lunar (lat, lon) coordinate across all 37.9M km² of the Moon -> GeoTIFF + .glb + 3D WebGL viewer
+lunarsfs reconstruct --lat -43.31 --lon 348.64 --mode global --name "Tycho Crater"     # Virtual Whole-Moon (Nearside)
+lunarsfs reconstruct --lat -20.40 --lon 129.10 --mode global --name "Tsiolkovskiy"     # Virtual Whole-Moon (Farside)
+lunarsfs reconstruct --lat 20.1908 --lon 30.7717 --fast                                # 5x-faster Neural+Physics LROC NAC
+lunarsfs reconstruct --lat -89.67 --lon 129.78                                         # South Pole ShadowCam PSR radiosity
 
 # Real NASA ShadowCam 3D reconstruction inside Shackleton Crater's 100% permanently shadowed floor
 lunarsfs shadowcam
@@ -166,26 +183,31 @@ src/lunarsfs/
 │   ├── shadows.py       # Vectorized soft horizon-angle cast-shadow ray-marcher
 │   ├── radiosity.py     # Differentiable 1-bounce crater radiosity (ShadowCam PSR physics)
 │   ├── thermal.py       # Coupled IR+SW radiative equilibrium T_max(x,y), H2O cold-traps & Earth DTE
+│   ├── planets.py       # Multi-world physics catalog (Moon, Mercury, Mars, 1 Ceres)
 │   └── ephemeris.py     # Pure-Python lunar solar ephemeris (<0.5° vs NASA SPICE)
 ├── models/
 │   ├── grid.py          # Dyadic coarse-to-fine MultiResHeightAlbedoGrid
 │   ├── inr.py           # Isotropic Fourier-feature Coordinate MLP (BARF annealing)
-│   ├── neural_prior.py  # Self-supervised SolarConditionedUNet amortized SFS + hybrid refiner
+│   ├── neural_prior.py  # Self-supervised SolarConditionedUNet amortized SFS + PSR bounce refiner
 │   ├── alignment.py     # Differentiable per-orbit sub-pixel warp, gain drift & off-nadir 3D parallax
 │   └── uncertainty.py   # Bayesian Bootstrap & Epistemic Physics-Perturbed UQ calibration
 ├── data/
+│   ├── global_moon.py   # Virtual Whole-Moon streamer (LOLA LDEM_64 Range + Kaguya TC Ortho WMS)
+│   ├── diviner.py       # Direct NASA PDS LRO Diviner & Mini-RF polar ground-truth validator
 │   ├── nasa.py          # Any-coordinate NASA Cloud PDS LROC NAC streamer + GeoTIFF stack loader
 │   ├── shadowcam.py     # KPLO ShadowCam South Pole PSR COG + PGDA LOLA & LPSR streamer
 │   └── synthetic.py     # Procedural lunar terrain + spacecraft degradation generator
 ├── analysis/
 │   └── hazards.py       # Uncertainty-aware (+2σ) Artemis landing pads & 3D boulder cataloging
+├── assets/
+│   └── moon_wac_1024.jpg # Real NASA LROC WAC global Moon texture for 3D Spin-the-Moon Globe
 ├── api.py               # High-level `reconstruct_coordinates(lat, lon)` Python API
 ├── solver.py            # Physics-informed multi-illumination solver (Lunar-Lambert / Hapke)
 ├── shadowcam_psr.py     # Two-scale 1+2-bounce macro-wall radiosity PSR solver + LOLA RDR validator
 ├── tiling.py            # Seamless Hann-windowed overlapping tiled solver for kilometer-scale mosaics
 ├── export.py            # QGIS GeoTIFF, binary glTF 2.0 (.glb), and Wavefront (.obj) exporters
-├── viewer.py            # Zero-dependency GPU WebGL2 3D viewer (Split-Wipe, Cold-Traps, DTE, Rover Sim)
-├── webapp.py            # FastAPI + WebGL2 LunarSFS Studio ("Click Any Spot on the Moon", `lunarsfs app`)
+├── viewer.py            # Zero-dependency GPU WebGL2 3D viewer (Split-Wipe, Cold-Traps, Ops Clock, Sample Loops)
+├── webapp.py            # LunarSFS Studio + 3D Spin-the-Moon WebGL2 Globe (`lunarsfs app`)
 └── cli.py               # Command-line interface
 ```
 
