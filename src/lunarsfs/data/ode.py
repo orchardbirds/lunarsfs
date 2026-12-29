@@ -245,3 +245,66 @@ def query_ode_lunar_coverage(
         cov.error = str(exc)
 
     return cov
+
+
+def query_ode_planetary_coverage(
+    planet: str,
+    lat_deg: float,
+    lon_deg: float,
+    radius_deg: float = 0.10,
+    timeout: int = 10,
+) -> dict[str, Any]:
+    """Query NASA PDS ODE for overlapping high-res orbital imagery on Moon, Mars (HiRISE/CTX), or Mercury (MDIS)."""
+    p = planet.strip().lower()
+    if p == "moon":
+        cov = query_ode_lunar_coverage(lat_deg, lon_deg, radius_deg=radius_deg, timeout=timeout)
+        d = cov.to_dict()
+        d["summary"] = cov.summary_line()
+        return d
+
+    lon_360 = float(lon_deg) % 360.0
+    lat_c = float(max(-89.5, min(89.5, lat_deg)))
+    dlon = radius_deg / max(math.cos(math.radians(lat_c)), 0.08)
+    minlat = max(-90.0, lat_c - radius_deg)
+    maxlat = min(90.0, lat_c + radius_deg)
+    wlon = max(0.0, lon_360 - dlon)
+    elon = min(359.99, lon_360 + dlon)
+
+    base = {
+        "query": "product",
+        "results": "m",
+        "output": "JSON",
+        "target": p,
+        "minlat": f"{minlat:.4f}",
+        "maxlat": f"{maxlat:.4f}",
+        "westernlon": f"{wlon:.4f}",
+        "easternlon": f"{elon:.4f}",
+        "limit": "12",
+    }
+    try:
+        parts = []
+        counts: dict[str, int] = {}
+        if p == "mars":
+            for label, extra in [
+                ("HiRISE (0.25-0.5 m/px)", {"ihid": "MRO", "iid": "HIRISE", "pt": "RDRV11"}),
+                ("CTX (5-6 m/px)", {"ihid": "MRO", "iid": "CTX", "pt": "EDR"}),
+            ]:
+                js = _ode_get_json({**base, **extra}, timeout=timeout)
+                prods = _extract_products(js)
+                counts[extra["iid"].lower()] = len(prods)
+                if prods:
+                    parts.append(f"{len(prods)}+ {label}")
+        elif p == "mercury":
+            for label, extra in [
+                ("MESSENGER MDIS-NAC", {"ihid": "MESSENGER", "iid": "MDIS-NAC", "pt": "CDR"}),
+                ("MESSENGER MDIS-WAC", {"ihid": "MESSENGER", "iid": "MDIS-WAC", "pt": "CDR"}),
+            ]:
+                js = _ode_get_json({**base, **extra}, timeout=timeout)
+                prods = _extract_products(js)
+                counts[extra["iid"].lower()] = len(prods)
+                if prods:
+                    parts.append(f"{len(prods)}+ {label}")
+        summary = " · ".join(parts) if parts else f"Global {p.title()} mosaic ready (0 targeted frames in box)"
+        return {"ok": True, "planet": p, "lat_deg": lat_c, "lon_deg": lon_360, "counts": counts, "summary": summary}
+    except Exception as exc:
+        return {"ok": False, "planet": p, "error": str(exc), "summary": f"ODE offline ({exc})"}

@@ -499,6 +499,7 @@ def _run_reconstruct(args: argparse.Namespace) -> None:
         lat=args.lat,
         lon=args.lon,
         mode=args.mode,
+        planet=args.planet,
         name=args.name,
         size=args.size,
         pixel_scale=args.pixel_scale,
@@ -510,6 +511,7 @@ def _run_reconstruct(args: argparse.Namespace) -> None:
         fast_neural=args.fast,
         instant_neural=args.instant,
         neural_checkpoint=args.neural_ckpt,
+        global_span_km=args.span_km,
         multiview_global=not args.single_view,
         query_ode=not args.no_ode,
         data_dir=args.data_dir,
@@ -529,9 +531,10 @@ def _run_reconstruct(args: argparse.Namespace) -> None:
     elif bundle.mode == "global":
         k_v = int(m.get("num_views", 1))
         d_az = m.get("az_spread_deg", 0.0)
-        alb_s = " + Clementine 750nm Albedo" if m.get("has_albedo_anchor", 0.0) > 0.5 else ""
+        alb_lbl = "Clementine 750nm Albedo" if getattr(args, "planet", "moon") == "moon" else "Global Color Albedo Anchor"
+        alb_s = f" + {alb_lbl}" if m.get("has_albedo_anchor", 0.0) > 0.5 else ""
         print(f"Views        : {k_v} spacecraft view(s) (Δaz {d_az:.0f}°{alb_s}) | PSNR {m.get('primary_psnr_db', 0.0):.2f} dB")
-        print(f"Sub-LOLA RMS : {m['sub_lola_rms_m']:.2f} m | Time: {m['elapsed_sec']:.2f} s (neural {m['neural_time_ms']:.0f} ms)")
+        print(f"Sub-DEM RMS  : {m['sub_lola_rms_m']:.2f} m | Time: {m['elapsed_sec']:.2f} s (neural {m['neural_time_ms']:.0f} ms)")
         print(f"Peak Temp    : {m['temp_max_mean_k']:.1f} K | Earth DTE: {m['dte_mean_pct']:.0f}%")
     else:
         print(f"Relight PSNR : {m['relight_psnr_db']:.2f} dB (held-out real LROC NAC)")
@@ -545,7 +548,18 @@ def _run_reconstruct(args: argparse.Namespace) -> None:
 
 
 def _run_ode_probe(args: argparse.Namespace) -> None:
-    """Query live NASA PDS Orbital Data Explorer (ODE) coverage for any lunar coordinate."""
+    """Query live NASA PDS Orbital Data Explorer (ODE) coverage for any Moon, Mercury, or Mars coordinate."""
+    planet_l = args.planet.strip().lower()
+    if planet_l != "moon":
+        from lunarsfs.data.ode import query_ode_planetary_coverage
+
+        cov_d = query_ode_planetary_coverage(planet_l, args.lat, args.lon, radius_deg=args.radius_deg)
+        print(f"\n=== NASA PDS ODE Archive Coverage ({planet_l.upper()} {args.lat:+.4f}°, {args.lon % 360:.4f}°E) ===")
+        print(f"Summary      : {cov_d.get('summary')}")
+        if cov_d.get("counts"):
+            print(f"Counts       : {cov_d['counts']}")
+        return
+
     from lunarsfs.data.ode import query_ode_lunar_coverage
 
     cov = query_ode_lunar_coverage(
@@ -680,8 +694,20 @@ def build_parser() -> argparse.ArgumentParser:
         "reconstruct",
         help="Reconstruct ANY lunar (lat, lon) coordinate from live NASA LROC NAC or ShadowCam data.",
     )
-    rec.add_argument("--lat", type=float, required=True, help="Selenographic latitude in degrees [-90, 90].")
-    rec.add_argument("--lon", type=float, required=True, help="Selenographic East longitude in degrees [-180, 360].")
+    rec.add_argument("--lat", type=float, required=True, help="Planetocentric latitude in degrees [-90, 90].")
+    rec.add_argument("--lon", type=float, required=True, help="Planetocentric East longitude in degrees [-180, 360].")
+    rec.add_argument(
+        "--planet",
+        choices=["moon", "mercury", "mars"],
+        default="moon",
+        help="Target planetary body (moon, mercury, or mars).",
+    )
+    rec.add_argument(
+        "--span-km",
+        type=float,
+        default=None,
+        help="Optional physical tile span in km for global mode (defaults: 3.2 km Moon, 16 km Mars, 24 km Mercury).",
+    )
     rec.add_argument(
         "--mode",
         choices=["auto", "nac", "shadowcam", "global"],
@@ -729,9 +755,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     ode_cmd = sub.add_parser(
         "ode",
-        help="Query live NASA PDS ODE for overlapping sub-meter LROC NAC, SDPPHO, and ASPDTM products at any (lat, lon).",
+        help="Query live NASA PDS ODE for overlapping sub-meter imagery (Moon LROC NAC, Mars HiRISE/CTX, Mercury MDIS).",
     )
-    ode_cmd.add_argument("--lat", type=float, required=True, help="Selenographic latitude in degrees [-90, 90].")
+    ode_cmd.add_argument("--planet", choices=["moon", "mercury", "mars"], default="moon")
+    ode_cmd.add_argument("--lat", type=float, required=True, help="Planetocentric latitude in degrees [-90, 90].")
     ode_cmd.add_argument("--lon", type=float, required=True, help="Selenographic East longitude in degrees [-180, 360].")
     ode_cmd.add_argument("--radius-deg", type=float, default=0.05, help="Search half-box in degrees (default 0.05° ≈ 1.5 km).")
     ode_cmd.add_argument("--max-nac", type=int, default=16, help="Maximum overlapping CDRNAC4 frames to list.")

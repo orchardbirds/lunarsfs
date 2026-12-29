@@ -175,4 +175,47 @@ def test_github_pages_viewer_embeds_3d_globe_and_atlas_manifest_loader(tmp_path)
     assert "globeCanvas" in html
     assert "atlas/atlas_manifest.json" in html
     assert "assets/moon_wac_1024.jpg" in html
+    assert "assets/mercury_mdis_1024.jpg" in html
+    assert "assets/mars_mdim_1024.jpg" in html
+    assert "gPlanetMercury" in html and "gPlanetMars" in html
     assert "gBtnFarside" in html
+
+
+def test_global_planet_mercury_and_mars_offline_solver_and_cli() -> None:
+    """Verify Virtual Whole-Mercury & Whole-Mars tile IDs, offline solver, and --planet CLI."""
+    from lunarsfs.cli import build_parser
+    from lunarsfs.data.global_planet import (
+        GlobalPlanetTile,
+        canonical_planet_tile_id,
+        solve_global_planet_tile,
+    )
+
+    assert canonical_planet_tile_id("mercury", 30.51, 189.81, 24.0, 160).startswith("mercury_mv_")
+    assert canonical_planet_tile_id("mars", 18.38, 77.58, 16.0, 160).startswith("mars_mv_")
+
+    H, W = 32, 32
+    for body, alb in [("mercury", 0.09), ("mars", 0.24)]:
+        tile = GlobalPlanetTile(
+            tile_id=f"test_{body}",
+            lat_deg=18.4,
+            lon_deg=77.6,
+            span_km=8.0,
+            pixel_scale_m=100.0,
+            image=np.full((H, W), alb, dtype=np.float32),
+            lola_dem_m=np.full((H, W), -2500.0, dtype=np.float32),
+            sun_vec=np.array([0.85, 0.1, 0.5], dtype=np.float32),
+            sun_az_deg=83.0,
+            sun_el_deg=30.0,
+            imagery_source=f"Test {body}",
+            planet=body,
+        )
+        res = solve_global_planet_tile(tile, refine_steps=6, device="cpu", verbose=False)
+        assert res["height_mean"].shape == (H, W)
+        assert res["sub_lola_rms_m"] < 200.0
+        assert torch.isfinite(res["height_mean"]).all()
+
+    p = build_parser()
+    a_m = p.parse_args(["reconstruct", "--planet", "mars", "--lat", "18.38", "--lon", "77.58"])
+    assert a_m.planet == "mars"
+    a_ode = p.parse_args(["ode", "--planet", "mercury", "--lat", "30.5", "--lon", "189.8"])
+    assert a_ode.planet == "mercury"

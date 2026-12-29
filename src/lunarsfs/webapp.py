@@ -120,6 +120,7 @@ class _JobStore:
             try:
                 lat = float(params["lat"])
                 lon = float(params["lon"])
+                planet = str(params.get("planet", "moon")).strip().lower()
                 mode = str(params.get("mode", "auto"))
                 size = int(params.get("size", 128))
                 steps = int(params.get("steps", 160))
@@ -131,18 +132,20 @@ class _JobStore:
                 job_data = self.work_root / "data" / f"web_{job_id}"
 
                 # Reuse cached data dir if coordinates match a known built-in cached site
-                for p in PRESET_PINS:
-                    if abs(p["lat"] - lat) < 0.02 and abs((p["lon"] % 360) - (lon % 360)) < 0.05:
-                        cand_dir = self.work_root / "data" / p["key"]
-                        if (cand_dir / "manifest.json").exists():
-                            job_data = cand_dir
-                            break
+                if planet == "moon":
+                    for p in PRESET_PINS:
+                        if abs(p["lat"] - lat) < 0.02 and abs((p["lon"] % 360) - (lon % 360)) < 0.05:
+                            cand_dir = self.work_root / "data" / p["key"]
+                            if (cand_dir / "manifest.json").exists():
+                                job_data = cand_dir
+                                break
 
                 with redirect_stdout(cap):
                     bundle = reconstruct_coordinates(
                         lat=lat,
                         lon=lon,
                         mode=mode,
+                        planet=planet,
                         name=name,
                         size=size,
                         steps=steps,
@@ -287,15 +290,18 @@ def _build_app_html() -> str:
   <div class="top-grid">
     <div class="card">
       <h2>
-        <span>1. Spin the 3D Moon &amp; Click Literally Anywhere (37.9M km²)</span>
+        <span id="globeHeading">1. Spin the 3D Planet &amp; Click Literally Anywhere (Moon · Mercury · Mars)</span>
         <span style="font-size:11.5px; color:#8b9cb6; font-weight:400;" id="coordReadout">20.19°N, 30.77°E</span>
       </h2>
       <div class="globe-bar">
-        <button class="mini-btn active" id="btnGlobe3d">🌐 3D Moon Globe</button>
+        <button class="mini-btn active" id="btnPlanetMoon">🌕 Moon</button>
+        <button class="mini-btn" id="btnPlanetMercury">☿ Mercury</button>
+        <button class="mini-btn" id="btnPlanetMars">🔴 Mars</button>
+        <button class="mini-btn active" id="btnGlobe3d">🌐 3D Globe</button>
         <button class="mini-btn" id="btnMap2d">🗺 2D Flat Map</button>
-        <button class="mini-btn" id="btnNearside">Nearside (0°E)</button>
-        <button class="mini-btn" id="btnFarside">Farside (180°E)</button>
-        <button class="mini-btn" id="btnSouthPole">❄ South Pole (−90°S)</button>
+        <button class="mini-btn" id="btnNearside">0°E</button>
+        <button class="mini-btn" id="btnFarside">180°E</button>
+        <button class="mini-btn" id="btnSouthPole">❄ Poles</button>
       </div>
       <div class="globe-wrap">
         <canvas id="moonMap" width="880" height="550"></canvas>
@@ -365,7 +371,42 @@ const logBox = document.getElementById("logBox");
 const dlRow = document.getElementById("dlRow");
 const viewerFrame = document.getElementById("viewerFrame");
 
-// Real NASA LRO WAC global lunar texture (loaded from /assets/moon_wac_1024.jpg)
+// Real NASA global planetary textures (Moon WAC, Mercury MESSENGER Color, Mars Viking MDIM)
+const PLANET_ASSETS = {{
+  moon: {{
+    name: "Moon",
+    tex: "/assets/moon_wac_1024.jpg",
+    pins: PINS,
+    poleLat: -88,
+    poleLon: 130,
+  }},
+  mercury: {{
+    name: "Mercury",
+    tex: "/assets/mercury_mdis_1024.jpg",
+    pins: [
+      {{ key: "caloris", name: "Caloris Basin Rim", lat: 30.5, lon: 189.8, tag: "MESSENGER" }},
+      {{ key: "rachmaninoff", name: "Rachmaninoff Basin", lat: 27.7, lon: 57.4, tag: "MESSENGER" }},
+      {{ key: "prokofiev", name: "Prokofiev Polar Ice", lat: 85.0, lon: 63.0, tag: "Polar Ice" }},
+      {{ key: "hokusai", name: "Hokusai Ray Crater", lat: 57.8, lon: 16.6, tag: "MESSENGER" }},
+    ],
+    poleLat: 84,
+    poleLon: 63,
+  }},
+  mars: {{
+    name: "Mars",
+    tex: "/assets/mars_mdim_1024.jpg",
+    pins: [
+      {{ key: "jezero", name: "Jezero Crater (Perseverance)", lat: 18.38, lon: 77.58, tag: "THEMIS+MOLA" }},
+      {{ key: "olympus", name: "Olympus Mons Caldera", lat: 18.65, lon: 226.20, tag: "THEMIS+MOLA" }},
+      {{ key: "valles", name: "Valles Marineris", lat: -13.90, lon: 300.80, tag: "THEMIS+MOLA" }},
+      {{ key: "gale", name: "Gale Crater (Curiosity)", lat: -5.40, lon: 137.80, tag: "THEMIS+MOLA" }},
+    ],
+    poleLat: 82,
+    poleLon: 0,
+  }},
+}};
+let activePlanet = "moon";
+let activePins = PINS;
 const moonTexImg = new Image();
 let texReady = false;
 let globeMode = true;
@@ -531,7 +572,7 @@ function drawMoonMap() {{
     }}
 
     ovCtx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
-    for (const p of PINS) {{
+    for (const p of activePins) {{
       const sc = projSphere(p.lat, p.lon);
       if (!sc) continue;
       ovCtx.fillStyle = p.lat <= -80 ? "#38bdf8" : (p.mode === "global" ? "#a78bfa" : "#f6c453");
@@ -578,7 +619,7 @@ function drawMoonMap() {{
     const l180 = ((lo % 360) + 540) % 360 - 180;
     return ((l180 + 180) / 360) * W;
   }}
-  for (const p of PINS) {{
+  for (const p of activePins) {{
     const px = lonToX2d(p.lon), py = ((90 - p.lat) / 180) * H;
     ovCtx.fillStyle = p.lat <= -80 ? "#38bdf8" : (p.mode === "global" ? "#a78bfa" : "#f6c453");
     ovCtx.beginPath(); ovCtx.arc(px, py, 4.5, 0, Math.PI * 2); ovCtx.fill();
@@ -658,26 +699,56 @@ document.getElementById("btnMap2d").addEventListener("click", () => {{
 }});
 document.getElementById("btnNearside").addEventListener("click", () => {{ globeMode = true; viewLon = 0; viewLat = 0; drawMoonMap(); }});
 document.getElementById("btnFarside").addEventListener("click", () => {{ globeMode = true; viewLon = 180; viewLat = 0; drawMoonMap(); }});
-document.getElementById("btnSouthPole").addEventListener("click", () => {{ globeMode = true; viewLon = 130; viewLat = -88; drawMoonMap(); }});
+document.getElementById("btnSouthPole").addEventListener("click", () => {{
+  globeMode = true;
+  const pa = PLANET_ASSETS[activePlanet] || PLANET_ASSETS.moon;
+  viewLon = pa.poleLon; viewLat = pa.poleLat; drawMoonMap();
+}});
+
+function rebuildPinChips() {{
+  const pinChips = document.getElementById("pinChips");
+  pinChips.innerHTML = "";
+  activePins.forEach(p => {{
+    const btn = document.createElement("button");
+    btn.className = "chip";
+    btn.innerHTML = `${{p.name.split("—")[0].trim()}}<span class="tag">${{p.tag}}</span>`;
+    btn.addEventListener("click", () => {{
+      latIn.value = p.lat.toFixed(4);
+      lonIn.value = p.lon.toFixed(4);
+      viewLon = ((p.lon % 360) + 360) % 360;
+      viewLat = Math.max(-88, Math.min(88, p.lat));
+      drawMoonMap();
+    }});
+    pinChips.appendChild(btn);
+  }});
+}}
+
+function selectStudioPlanet(pkey) {{
+  if (!PLANET_ASSETS[pkey]) return;
+  activePlanet = pkey;
+  const pa = PLANET_ASSETS[pkey];
+  activePins = pa.pins;
+  document.getElementById("btnPlanetMoon").classList.toggle("active", pkey === "moon");
+  document.getElementById("btnPlanetMercury").classList.toggle("active", pkey === "mercury");
+  document.getElementById("btnPlanetMars").classList.toggle("active", pkey === "mars");
+  texReady = false;
+  moonTexImg.src = pa.tex;
+  if (activePins.length > 0) {{
+    latIn.value = activePins[0].lat.toFixed(4);
+    lonIn.value = activePins[0].lon.toFixed(4);
+    viewLon = ((activePins[0].lon % 360) + 360) % 360;
+    viewLat = Math.max(-85, Math.min(85, activePins[0].lat));
+  }}
+  rebuildPinChips();
+  drawMoonMap();
+}}
+document.getElementById("btnPlanetMoon").addEventListener("click", () => selectStudioPlanet("moon"));
+document.getElementById("btnPlanetMercury").addEventListener("click", () => selectStudioPlanet("mercury"));
+document.getElementById("btnPlanetMars").addEventListener("click", () => selectStudioPlanet("mars"));
 
 latIn.addEventListener("input", drawMoonMap);
 lonIn.addEventListener("input", drawMoonMap);
-
-// Build preset chips — clicking rotates the 3D Moon Globe smoothly right onto the target!
-const pinChips = document.getElementById("pinChips");
-PINS.forEach(p => {{
-  const btn = document.createElement("button");
-  btn.className = "chip";
-  btn.innerHTML = `${{p.name.split("—")[0].trim()}}<span class="tag">${{p.tag}}</span>`;
-  btn.addEventListener("click", () => {{
-    latIn.value = p.lat.toFixed(4);
-    lonIn.value = p.lon.toFixed(4);
-    viewLon = ((p.lon % 360) + 360) % 360;
-    viewLat = Math.max(-88, Math.min(88, p.lat));
-    drawMoonMap();
-  }});
-  pinChips.appendChild(btn);
-}});
+rebuildPinChips();
 
 async function loadGallery() {{
   const res = await fetch("/api/outputs");
@@ -706,7 +777,7 @@ document.getElementById("probeBtn").addEventListener("click", async () => {{
   const lat = parseFloat(latIn.value), lon = parseFloat(lonIn.value);
   logBox.textContent = `Probing NASA PDS ODE coverage near (${{lat.toFixed(3)}}°, ${{lon.toFixed(3)}}°E)...`;
   try {{
-    const res = await fetch(`/api/probe?lat=${{lat}}&lon=${{lon}}`);
+    const res = await fetch(`/api/probe?planet=${{activePlanet}}&lat=${{lat}}&lon=${{lon}}`);
     const d = await res.json();
     logBox.textContent = d.summary;
   }} catch (err) {{
@@ -720,6 +791,7 @@ runBtn.addEventListener("click", async () => {{
   dlRow.innerHTML = "";
   document.getElementById("statusBadge").textContent = "Running PyTorch 3D Reconstruction...";
   const payload = {{
+    planet: activePlanet,
     lat: parseFloat(latIn.value),
     lon: parseFloat(lonIn.value),
     mode: document.getElementById("modeSelect").value,
@@ -800,8 +872,9 @@ def create_server(host: str = "127.0.0.1", port: int = 8765, work_dir: str | Pat
                 self.wfile.write(index_bytes)
                 return
 
-            if path == "/assets/moon_wac_1024.jpg":
-                tex_path = Path(__file__).resolve().parent / "assets" / "moon_wac_1024.jpg"
+            if path in ("/assets/moon_wac_1024.jpg", "/assets/mercury_mdis_1024.jpg", "/assets/mars_mdim_1024.jpg"):
+                fname = path.split("/")[-1]
+                tex_path = Path(__file__).resolve().parent / "assets" / fname
                 if tex_path.is_file():
                     raw = tex_path.read_bytes()
                     self.send_response(HTTPStatus.OK)
@@ -829,8 +902,20 @@ def create_server(host: str = "127.0.0.1", port: int = 8765, work_dir: str | Pat
 
             if path == "/api/probe":
                 qs = urllib.parse.parse_qs(parsed.query)
+                planet = qs.get("planet", ["moon"])[0].strip().lower()
                 lat = float(qs.get("lat", ["20.1908"])[0])
                 lon = float(qs.get("lon", ["30.7717"])[0]) % 360.0
+                if planet in ("mercury", "mars"):
+                    from lunarsfs.data.ode import query_ode_planetary_coverage
+
+                    ode_p = query_ode_planetary_coverage(planet, lat, lon, radius_deg=0.12, timeout=8)
+                    summary = (
+                        f"100% Covered via Virtual Whole-{planet.title()} Engine at ({lat:+.3f}°, {lon:.3f}°E)!\n"
+                        f"NASA ODE Archive: {ode_p.get('summary')}\n"
+                        f"Click 'Stream NASA & Reconstruct 3D' to reconstruct on demand (~1.5 s)!"
+                    )
+                    self._send_json({"mode": "global", "planet": planet, "summary": summary, "ode": ode_p})
+                    return
                 mode = resolve_reconstruction_mode(lat, "auto")
                 from lunarsfs.data.ode import query_ode_lunar_coverage
 

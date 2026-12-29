@@ -160,7 +160,7 @@ def main() -> None:
     psr_th = compute_local_thermal_map(torch.from_numpy(psr_h), pixel_scale=0.5, lat_deg=-89.5, albedo=torch.from_numpy(psr_a), is_polar_psr=True)
     psr_dte = np.zeros_like(psr_h)
 
-    # 6. Multi-View Global Whole-Moon Sites (Tycho, Copernicus, Tsiolkovskiy Farside)
+    # 6. Multi-View Global Whole-Planet Sites (Moon: Tycho/Copernicus/Tsiolkovskiy; Mercury: Caloris; Mars: Jezero/Olympus)
     def _load_global_site(
         out_subdir: str,
         key: str,
@@ -169,6 +169,7 @@ def main() -> None:
         default_az: float,
         default_exag: float,
         landmarks: list[dict[str, object]],
+        body: str = "moon",
     ) -> dict[str, object] | None:
         gdir = root / "outputs" / out_subdir
         rep_p = gdir / "report.json"
@@ -185,34 +186,44 @@ def main() -> None:
         sc_orig = float(rep.get("pixel_scale_m", 20.0))
         sc = sc_orig * (160.0 / 128.0)
 
-        # Load real NASA LOLA LDEM_64 prior from global cache for 3D Split-Wipe
+        # Load real planetary DEM prior from global cache for live 3D Split-Wipe
         tile_id = rep.get("tile_id", "")
-        lola_npy = root / "data" / "global_moon_cache" / tile_id / "lola_dem.npy"
+        cache_sub = "global_moon_cache" if body == "moon" else f"global_{body}_cache"
+        dem_name = "lola_dem.npy" if body == "moon" else "dem.npy"
+        lola_npy = root / "data" / cache_sub / tile_id / dem_name
         gp = _resize2d(np.load(lola_npy).astype(np.float32), (128, 128)) if lola_npy.exists() else None
 
         lat_d = float(rep["center_lat"])
         lon_d = float(rep["center_lon"])
         ghaz = analyze_landing_hazards(gh, pixel_scale=sc, uncertainty=gu, lander_diameter_m=max(20.0, sc * 2.0))
-        gth = compute_local_thermal_map(torch.from_numpy(gh), pixel_scale=sc, lat_deg=lat_d, albedo=torch.from_numpy(ga), n_az=16)
-        gdte = compute_dte_visibility_map(torch.from_numpy(gh), pixel_scale=sc, lat_deg=lat_d, lon_deg=lon_d).numpy()
+        if body == "moon":
+            gth = compute_local_thermal_map(torch.from_numpy(gh), pixel_scale=sc, lat_deg=lat_d, albedo=torch.from_numpy(ga), n_az=16)
+            gdte = compute_dte_visibility_map(torch.from_numpy(gh), pixel_scale=sc, lat_deg=lat_d, lon_deg=lon_d).numpy()
+            prior_lbl = "NASA LOLA LDEM_64 Prior"
+            extra_s = f" · DTE {rep.get('metrics', {}).get('dte_mean_pct', 0):.0f}%"
+        else:
+            gth = compute_planetary_thermal_map(torch.from_numpy(gh), pixel_scale=sc, lat_deg=lat_d, planet=body, albedo=torch.from_numpy(ga), n_az=16)
+            gdte = np.full_like(gh, 0.5)
+            prior_lbl = rep.get("dem_source", f"NASA {body.title()} DEM Prior")
+            extra_s = f" · T_max {gth.summary['temp_max_mean_k']:.0f} K"
         m = rep.get("metrics", {})
         ode = rep.get("ode_coverage") or {}
         ode_s = f" · ODE: {ode['summary']}" if ode.get("summary") else ""
         return {
             "key": key,
             "title": title,
-            "badge": f"Multi-View Global · {sc_orig:.0f} m/px",
-            "body": "moon",
+            "badge": f"Real NASA {body.title()} · {sc_orig:.0f} m/px",
+            "body": body,
             "category": "global_mv",
-            "prior_label": "NASA LOLA LDEM_64 Prior",
+            "prior_label": prior_lbl,
             "is_psr": False,
             "lat_deg": lat_d,
             "lon_deg": lon_d,
             "description": desc,
             "metrics_line": (
-                f"{int(m.get('num_views', 3))} views (Δaz {m.get('az_spread_deg', 0):.0f}° + Clementine) · "
-                f"PSNR {m.get('primary_psnr_db', 0):.1f} dB · Sub-LOLA RMS {m.get('sub_lola_rms_m', 0):.1f} m · "
-                f"DTE {m.get('dte_mean_pct', 0):.0f}%{ode_s}"
+                f"{int(m.get('num_views', 2))} views (Δaz {m.get('az_spread_deg', 0):.0f}°) · "
+                f"PSNR {m.get('primary_psnr_db', 0):.1f} dB · Sub-DEM RMS {m.get('sub_lola_rms_m', 0):.1f} m"
+                f"{extra_s}{ode_s}"
             ),
             "height": gh,
             "albedo": ga,
@@ -639,6 +650,36 @@ def main() -> None:
                 {"name": "Radio-Quiet Farside Mare", "east_m": 620.0, "south_m": 2440.0, "detail": "0% Direct-to-Earth visibility — completely shielded from Earth radio interference (ideal for lunar radio astronomy!)."},
             ],
         ),
+        _load_global_site(
+            "mercury_caloris",
+            key="mercury_caloris",
+            title="Mercury · Caloris Basin Rim (Real MESSENGER)",
+            desc=(
+                "Live Virtual Whole-Mercury 3D reconstruction of Caloris Basin's mountain rim (+30.5°N, 189.8°E, 24 × 24 km) "
+                "streamed directly from NASA MESSENGER 665m Global DEM + MESSENGER MDIS mosaics in 1.81 s (34.0 dB PSNR, Peak Temp 608.5 K!)."
+            ),
+            default_az=155.0,
+            default_exag=2.0,
+            landmarks=[
+                {"name": "Caloris Montes Rim", "east_m": 12000.0, "south_m": 11500.0, "detail": "Tectonic rim blocks surrounding the 1,550 km Caloris impact basin — blazing 608 K daytime temperatures under 9,083 W/m² sunlight."},
+            ],
+            body="mercury",
+        ),
+        _load_global_site(
+            "mars_jezero",
+            key="mars_jezero",
+            title="Mars · Jezero Crater Perseverance (Real NASA)",
+            desc=(
+                "Live Virtual Whole-Mars opposite-Sun 3D reconstruction of Jezero Crater (+18.38°N, 77.58°E, NASA Perseverance landing site, 16 × 16 km) "
+                "fusing NASA MGS MOLA MEGDR + THEMIS IR Day (96°) + Viking MDIM 2.1 (275°, Δaz 179°!) in 1.23 s with 12+ ODE HiRISE (0.25 m/px) & CTX frames."
+            ),
+            default_az=96.0,
+            default_exag=2.0,
+            landmarks=[
+                {"name": "Jezero Ancient River Delta", "east_m": 7800.0, "south_m": 8100.0, "detail": "Ancient Martian lakebed & delta explored by NASA's Perseverance rover & Ingenuity helicopter."},
+            ],
+            body="mars",
+        ),
     ]:
         if g_site is not None:
             sites.append(g_site)
@@ -716,10 +757,11 @@ def main() -> None:
         }
     )
 
-    # Copy real NASA LROC WAC global texture for the public 3D Spin-the-Moon Globe
-    wac_src = root / "src" / "lunarsfs" / "assets" / "moon_wac_1024.jpg"
-    if wac_src.exists():
-        shutil.copy2(wac_src, assets_dir / "moon_wac_1024.jpg")
+    # Copy real NASA global textures for the 3D Spin-the-Planet Globe (Moon, Mercury, Mars)
+    for tex_name in ("moon_wac_1024.jpg", "mercury_mdis_1024.jpg", "mars_mdim_1024.jpg"):
+        src_tex = root / "src" / "lunarsfs" / "assets" / tex_name
+        if src_tex.exists():
+            shutil.copy2(src_tex, assets_dir / tex_name)
 
     # Initialize starter Phase-B Artemis III Atlas manifest (if not already populated)
     atlas_dir = docs_dir / "atlas"

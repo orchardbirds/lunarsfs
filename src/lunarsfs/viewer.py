@@ -601,11 +601,15 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
   {"" if not enable_globe else f'''
   <section class="globe-showcase" id="globeShowcase">
     <div class="globe-head">
-      <h2>🌐 3D Spin-the-Moon Globe <span style="font-size:11.5px;font-weight:500;color:var(--muted);">Drag 360° · Click any pin to inspect 3D terrain · Click anywhere for CLI coordinate</span></h2>
+      <h2>🌐 3D Spin-the-Planet Globe <span style="font-size:11.5px;font-weight:500;color:var(--muted);">Switch Moon · Mercury · Mars · Drag 360° · Click any pin or surface spot</span></h2>
       <div class="globe-controls">
-        <button class="g-btn active" id="gBtnNearside">Nearside (0°E)</button>
-        <button class="g-btn" id="gBtnFarside">Farside (180°E)</button>
-        <button class="g-btn" id="gBtnSouthPole">South Pole (-90°S)</button>
+        <button class="g-btn active" id="gPlanetMoon">🌕 Moon</button>
+        <button class="g-btn" id="gPlanetMercury">☿ Mercury</button>
+        <button class="g-btn" id="gPlanetMars">🔴 Mars</button>
+        <span style="width:1px;height:18px;background:var(--border);margin:0 2px;"></span>
+        <button class="g-btn" id="gBtnNearside">0°E</button>
+        <button class="g-btn" id="gBtnFarside">180°E</button>
+        <button class="g-btn" id="gBtnSouthPole">Poles</button>
         <button class="g-btn" id="toggleGlobeBtn">Hide Globe ▲</button>
       </div>
     </div>
@@ -2653,6 +2657,7 @@ uniform sampler2D u_tex;
 uniform int u_hasTex;
 uniform vec3 u_sunDir;
 uniform vec3 u_eyeDir;
+uniform vec3 u_rimCol;
 out vec4 fragColor;
 void main() {{
   vec3 N = normalize(v_norm);
@@ -2661,10 +2666,10 @@ void main() {{
   float ndl = max(dot(N, L), 0.0);
   float ndv = max(dot(N, V), 0.05);
   float ls = (2.0 * ndl) / (ndl + ndv + 0.05);
-  float shade = 0.16 + 0.84 * (0.45 * ndl + 0.55 * ls);
+  float shade = 0.18 + 0.82 * (0.45 * ndl + 0.55 * ls);
   vec3 alb = u_hasTex == 1 ? texture(u_tex, v_uv).rgb : vec3(0.55 + 0.12 * sin(v_uv.x * 24.0) * cos(v_uv.y * 18.0));
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  vec3 col = alb * shade + vec3(0.10, 0.24, 0.45) * rim * 0.45;
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+  vec3 col = alb * shade + u_rimCol * rim * 0.58;
   fragColor = vec4(col, 1.0);
 }}`;
 
@@ -2708,20 +2713,48 @@ void main() {{
     const gIb = ggl.createBuffer(); ggl.bindBuffer(ggl.ELEMENT_ARRAY_BUFFER, gIb);
     ggl.bufferData(ggl.ELEMENT_ARRAY_BUFFER, new Uint16Array(gIdxs), ggl.STATIC_DRAW);
 
-    const gTex = ggl.createTexture();
-    let gHasTex = 0;
-    const wacImg = new Image();
-    wacImg.onload = () => {{
-      ggl.bindTexture(ggl.TEXTURE_2D, gTex);
-      ggl.texImage2D(ggl.TEXTURE_2D, 0, ggl.RGBA, ggl.RGBA, ggl.UNSIGNED_BYTE, wacImg);
-      ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_MIN_FILTER, ggl.LINEAR);
-      ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_MAG_FILTER, ggl.LINEAR);
-      ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_WRAP_S, ggl.REPEAT);
-      ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_WRAP_T, ggl.CLAMP_TO_EDGE);
-      gHasTex = 1;
-      renderGlobe();
+    const PLANET_CFG = {{
+      moon: {{ label: "Moon", texUrl: GLOBE_TEXTURE_URL, rim: [0.10, 0.24, 0.45], poleLat: -86, poleLon: 130 }},
+      mercury: {{ label: "Mercury", texUrl: "assets/mercury_mdis_1024.jpg", rim: [0.58, 0.44, 0.20], poleLat: 84, poleLon: 63 }},
+      mars: {{ label: "Mars", texUrl: "assets/mars_mdim_1024.jpg", rim: [0.82, 0.34, 0.16], poleLat: 82, poleLon: 0 }},
     }};
-    wacImg.src = GLOBE_TEXTURE_URL;
+    let activePlanet = "moon";
+    const gTexMap = {{}};
+    const gTexReady = {{ moon: 0, mercury: 0, mars: 0 }};
+
+    Object.entries(PLANET_CFG).forEach(([pkey, pcfg]) => {{
+      const tx = ggl.createTexture();
+      gTexMap[pkey] = tx;
+      const im = new Image();
+      im.onload = () => {{
+        ggl.bindTexture(ggl.TEXTURE_2D, tx);
+        ggl.texImage2D(ggl.TEXTURE_2D, 0, ggl.RGBA, ggl.RGBA, ggl.UNSIGNED_BYTE, im);
+        ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_MIN_FILTER, ggl.LINEAR);
+        ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_MAG_FILTER, ggl.LINEAR);
+        ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_WRAP_S, ggl.REPEAT);
+        ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_WRAP_T, ggl.CLAMP_TO_EDGE);
+        gTexReady[pkey] = 1;
+        if (activePlanet === pkey) renderGlobe();
+      }};
+      im.src = pcfg.texUrl;
+    }});
+
+    function setGlobePlanet(pkey, autoSelectFirst) {{
+      if (!PLANET_CFG[pkey]) return;
+      activePlanet = pkey;
+      document.getElementById("gPlanetMoon").classList.toggle("active", pkey === "moon");
+      document.getElementById("gPlanetMercury").classList.toggle("active", pkey === "mercury");
+      document.getElementById("gPlanetMars").classList.toggle("active", pkey === "mars");
+      if (autoSelectFirst) {{
+        const firstIdx = DECODED.findIndex(x => (x.body || "moon") === pkey);
+        if (firstIdx >= 0) {{
+          document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === firstIdx));
+          loadSite(firstIdx);
+          return;
+        }}
+      }}
+      renderGlobe();
+    }}
 
     let gYaw = 0.25, gPitch = -0.35; // Start showing Nearside + South Pole nicely
     let gDist = 2.75;
@@ -2745,14 +2778,18 @@ void main() {{
       return [Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)];
     }}
 
-    function updateGlobeReadout(latDeg, lonDeg, title, desc, modeHint) {{
+    function updateGlobeReadout(latDeg, lonDeg, title, desc, modeHint, planetName) {{
+      const p = planetName || activePlanet || "moon";
       const lon360 = ((lonDeg % 360) + 360) % 360;
       const ns = latDeg >= 0 ? `${{latDeg.toFixed(3)}}°N` : `${{Math.abs(latDeg).toFixed(3)}}°S`;
-      const hemi = latDeg <= -80 ? "South Pole PSR" : ((lon360 <= 90 || lon360 >= 270) ? "Nearside" : "Farside");
+      const hemi = p === "moon"
+        ? (latDeg <= -80 ? "South Pole PSR" : ((lon360 <= 90 || lon360 >= 270) ? "Nearside" : "Farside"))
+        : (PLANET_CFG[p] ? PLANET_CFG[p].label : p.toUpperCase());
       gReadout.textContent = title ? `${{title}} · ${{ns}}, ${{lon360.toFixed(3)}}°E (${{hemi}})` : `${{ns}}, ${{lon360.toFixed(3)}}°E (${{hemi}})`;
       if (desc) gSubReadout.textContent = desc;
-      const mFlag = modeHint || (latDeg <= -80 ? "auto" : "global");
-      gCliCmd.textContent = `lunarsfs reconstruct --lat ${{latDeg.toFixed(3)}} --lon ${{lon360.toFixed(3)}} --mode ${{mFlag}}`;
+      const mFlag = modeHint || (p === "moon" && latDeg <= -80 ? "auto" : "global");
+      const pFlag = p === "moon" ? "" : ` --planet ${{p}}`;
+      gCliCmd.textContent = `lunarsfs reconstruct${{pFlag}} --lat ${{latDeg.toFixed(3)}} --lon ${{lon360.toFixed(3)}} --mode ${{mFlag}}`;
     }}
 
     function focusGlobe(latDeg, lonDeg) {{
@@ -2783,15 +2820,16 @@ void main() {{
     function syncGlobeToSite(idx) {{
       const s = DECODED[idx];
       if (!s) return;
-      if (!s.body || s.body === "moon") {{
-        focusGlobe(s.latDeg, s.lonDeg);
-        updateGlobeReadout(s.latDeg, s.lonDeg, s.title, s.metricsLine, s.isPsr ? "shadowcam" : (s.category === "global_mv" ? "global" : "auto"));
-      }} else {{
-        gReadout.textContent = `${{s.title}} (${{s.body.toUpperCase()}})`;
-        gSubReadout.textContent = s.metricsLine;
-        gCliCmd.textContent = `python scripts/run_multiworld_demo.py   # Moon · Mercury · Mars · 1 Ceres`;
-        renderGlobe();
+      const body = s.body || "moon";
+      if (PLANET_CFG[body] && activePlanet !== body) {{
+        setGlobePlanet(body, false);
       }}
+      focusGlobe(s.latDeg, s.lonDeg);
+      updateGlobeReadout(
+        s.latDeg, s.lonDeg, s.title, s.metricsLine,
+        body === "moon" ? (s.isPsr ? "shadowcam" : (s.category === "global_mv" ? "global" : "auto")) : "global",
+        body
+      );
     }}
     window._syncGlobeToSite = syncGlobeToSite;
 
@@ -2802,11 +2840,12 @@ void main() {{
 
       const allPins = [];
       DECODED.forEach((s, idx) => {{
-        if (s.body && s.body !== "moon") return;
+        const body = s.body || "moon";
+        if (body !== activePlanet) return;
         // Avoid duplicating Shackleton 1km / synthetic PSR directly on top of Shackleton PSR
         if (s.key === "psr" || s.key === "shackleton_1km") return;
         allPins.push({{
-          label: s.title.split(" · ")[0],
+          label: body === "moon" ? s.title.split(" · ")[0] : (s.title.split(" · ")[1] || s.title).split(" (")[0],
           lat: s.latDeg,
           lon: s.lonDeg,
           cat: s.category || "nasa_hd",
@@ -2818,7 +2857,7 @@ void main() {{
         }});
       }});
 
-      atlasEntries.forEach((ae) => {{
+      if (activePlanet === "moon") atlasEntries.forEach((ae) => {{
         allPins.push({{
           label: ae.title || ae.tile_id,
           lat: ae.lat_deg,
@@ -2907,14 +2946,16 @@ void main() {{
         Math.cos(sunPitch) * Math.cos(sunYaw),
       ];
 
+      const pcfg = PLANET_CFG[activePlanet] || PLANET_CFG.moon;
       ggl.useProgram(gProg);
       ggl.uniformMatrix4fv(ggl.getUniformLocation(gProg, "u_mvp"), false, gLastMVP);
       ggl.uniform1i(ggl.getUniformLocation(gProg, "u_tex"), 0);
-      ggl.uniform1i(ggl.getUniformLocation(gProg, "u_hasTex"), gHasTex);
+      ggl.uniform1i(ggl.getUniformLocation(gProg, "u_hasTex"), gTexReady[activePlanet] || 0);
       ggl.uniform3fv(ggl.getUniformLocation(gProg, "u_sunDir"), sunDir);
       ggl.uniform3fv(ggl.getUniformLocation(gProg, "u_eyeDir"), norm3(gEye));
+      ggl.uniform3fv(ggl.getUniformLocation(gProg, "u_rimCol"), pcfg.rim);
       ggl.activeTexture(ggl.TEXTURE0);
-      ggl.bindTexture(ggl.TEXTURE_2D, gTex);
+      ggl.bindTexture(ggl.TEXTURE_2D, gTexMap[activePlanet] || gTexMap.moon);
       ggl.bindVertexArray(gVao);
       ggl.drawElements(ggl.TRIANGLES, gIdxs.length, ggl.UNSIGNED_SHORT, 0);
       renderGlobePins();
@@ -2968,16 +3009,23 @@ void main() {{
         if (hit) {{
           updateGlobeReadout(
             hit.lat, hit.lon, null,
-            "Any lunar coordinate can be streamed & reconstructed on demand in ~2 s via Multi-View Global SFS + NASA ODE!",
-            hit.lat <= -80 ? "auto" : "global"
+            `Any coordinate on ${{(PLANET_CFG[activePlanet]||PLANET_CFG.moon).label}} can be streamed & reconstructed on demand in ~2 s via Multi-View Global SFS!`,
+            activePlanet === "moon" && hit.lat <= -80 ? "auto" : "global",
+            activePlanet
           );
         }}
       }}
     }});
 
+    document.getElementById("gPlanetMoon").addEventListener("click", () => setGlobePlanet("moon", true));
+    document.getElementById("gPlanetMercury").addEventListener("click", () => setGlobePlanet("mercury", true));
+    document.getElementById("gPlanetMars").addEventListener("click", () => setGlobePlanet("mars", true));
     document.getElementById("gBtnNearside").addEventListener("click", () => {{ focusGlobe(5, 0); }});
     document.getElementById("gBtnFarside").addEventListener("click", () => {{ focusGlobe(-10, 180); }});
-    document.getElementById("gBtnSouthPole").addEventListener("click", () => {{ focusGlobe(-86, 130); }});
+    document.getElementById("gBtnSouthPole").addEventListener("click", () => {{
+      const pc = PLANET_CFG[activePlanet] || PLANET_CFG.moon;
+      focusGlobe(pc.poleLat, pc.poleLon);
+    }});
     gToggle.addEventListener("click", () => {{
       const coll = gShowcase.classList.toggle("collapsed");
       gToggle.textContent = coll ? "Show 3D Globe ▼" : "Hide Globe ▲";

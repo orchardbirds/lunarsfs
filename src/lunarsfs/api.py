@@ -17,6 +17,7 @@ import torch
 
 from lunarsfs.analysis.hazards import analyze_landing_hazards
 from lunarsfs.data.global_moon import fetch_global_moon_tile, solve_global_moon_tile
+from lunarsfs.data.global_planet import fetch_global_planet_tile, solve_global_planet_tile
 from lunarsfs.data.nasa import fetch_lunar_coordinate_stack, load_geotiff_stack
 from lunarsfs.data.shadowcam import fetch_polar_shadowcam_stack, load_shadowcam_psr_stack
 from lunarsfs.device import get_device
@@ -28,6 +29,7 @@ from lunarsfs.models.neural_prior import (
     reconstruct_with_neural_prior,
 )
 from lunarsfs.models.uncertainty import EnsembleUQResult, solve_ensemble_uq
+from lunarsfs.physics.planets import compute_planetary_thermal_map
 from lunarsfs.physics.thermal import compute_dte_visibility_map, compute_local_thermal_map
 from lunarsfs.shadowcam_psr import solve_real_shadowcam_psr
 from lunarsfs.solver import SolverConfig
@@ -67,16 +69,17 @@ def resolve_reconstruction_mode(lat: float, mode: str = "auto") -> str:
     return "shadowcam" if lat <= -80.0 else "nac"
 
 
-def _coord_slug(lat: float, lon: float) -> str:
+def _coord_slug(lat: float, lon: float, planet: str = "moon") -> str:
     lon_360 = lon % 360.0
     ns = f"N{lat:.3f}" if lat >= 0 else f"S{abs(lat):.3f}"
-    return f"moon_{ns}_E{lon_360:.3f}".replace(".", "p")
+    return f"{planet.strip().lower()}_{ns}_E{lon_360:.3f}".replace(".", "p")
 
 
 def reconstruct_coordinates(
     lat: float,
     lon: float,
     mode: str = "auto",
+    planet: str = "moon",
     name: str | None = None,
     size: int = 160,
     pixel_scale: float = 2.0,
@@ -88,7 +91,7 @@ def reconstruct_coordinates(
     fast_neural: bool = False,
     instant_neural: bool = False,
     neural_checkpoint: str | Path | None = None,
-    global_span_km: float = 3.2,
+    global_span_km: float | None = None,
     multiview_global: bool = True,
     query_ode: bool = True,
     data_dir: str | Path | None = None,
@@ -97,14 +100,18 @@ def reconstruct_coordinates(
     device: str = "auto",
     verbose: bool = True,
 ) -> ReconstructionBundle:
-    """Stream real NASA orbital data at `(lat, lon)`, solve 3D terrain + UQ, and export all artifacts."""
+    """Stream real NASA orbital data at `(lat, lon)` on Moon, Mercury, or Mars, solve 3D terrain + UQ, and export all artifacts."""
     if not (-90.0 <= lat <= 90.0):
         raise ValueError(f"Latitude must be within [-90, 90] degrees (got {lat}).")
 
+    planet_l = planet.strip().lower()
+    if planet_l not in {"moon", "mercury", "mars"}:
+        raise ValueError(f"Unsupported planet {planet!r}; expected 'moon', 'mercury', or 'mars'.")
+
     dev = get_device(device)
-    chosen_mode = resolve_reconstruction_mode(lat, mode)
+    chosen_mode = "global" if planet_l != "moon" else resolve_reconstruction_mode(lat, mode)
     lon_360 = float(lon) % 360.0
-    slug = _coord_slug(lat, lon_360)
+    slug = _coord_slug(lat, lon_360, planet=planet_l)
 
     cache_path = Path(data_dir) if data_dir is not None else Path("data") / slug
     out_dir = Path(output_dir) if output_dir is not None else Path("outputs") / slug
@@ -112,13 +119,15 @@ def reconstruct_coordinates(
 
     if verbose:
         print(
-            f"LunarSFS Any-Coordinate Reconstruction | ({lat:+.4f}°, {lon_360:.4f}°E) | "
+            f"LunarSFS Any-Coordinate Reconstruction | {planet_l.upper()} ({lat:+.4f}°, {lon_360:.4f}°E) | "
             f"mode={chosen_mode} | device={dev}"
         )
 
     def _run_global_whole_moon() -> ReconstructionBundle:
-        g_cache = Path(data_dir) if data_dir is not None else Path("data") / "global_moon_cache"
-        tile = fetch_global_moon_tile(
+        default_cache = "global_moon_cache" if planet_l == "moon" else f"global_{planet_l}_cache"
+        g_cache = Path(data_dir) if data_dir is not None else Path("data") / default_cache
+        tile = fetch_global_planet_tile(
+            planet=planet_l,
             lat_deg=lat,
             lon_deg=lon_360,
             span_km=global_span_km,
@@ -129,7 +138,7 @@ def reconstruct_coordinates(
             verbose=verbose,
         )
         ref_steps = 0 if instant_neural else min(40, max(20, steps // 5))
-        g_res = solve_global_moon_tile(
+        g_res = solve_global_planet_tile(
             tile,
             refine_steps=ref_steps,
             neural_checkpoint=neural_checkpoint,
@@ -141,7 +150,7 @@ def reconstruct_coordinates(
         a_m = g_res["albedo_mean"]
         h_lola = g_res["height_lola"]
         sc = tile.pixel_scale_m
-        site_label = name or f"Moon ({lat:+.3f}°, {lon_360:.3f}°E) · Global SFS"
+        site_label = name or f"{planet_l.title()} ({lat:+.3f}°, {lon_360:.3f}°E) · Global SFS"
 
         dem_tif = export_geotiff(h_m, out_dir / f"{slug}_dem.tif", pixel_scale=sc)
         unc_tif = export_geotiff(u_m, out_dir / f"{slug}_uncertainty.tif", pixel_scale=sc)
@@ -157,10 +166,16 @@ def reconstruct_coordinates(
         haz_path = save_hazard_dashboard(h_m.detach().cpu().numpy(), haz, sc, site_label, out_dir / f"{slug}_hazards.png")
         dash_path = haz_path
 
-        th_map = compute_local_thermal_map(h_m.detach().cpu(), pixel_scale=sc, lat_deg=lat, albedo=a_m.detach().cpu(), n_az=16)
-        dte_map = compute_dte_visibility_map(h_m.detach().cpu(), pixel_scale=sc, lat_deg=lat, lon_deg=lon_360)
+        if planet_l == "moon":
+            th_map = compute_local_thermal_map(h_m.detach().cpu(), pixel_scale=sc, lat_deg=lat, albedo=a_m.detach().cpu(), n_az=16)
+            dte_map = compute_dte_visibility_map(h_m.detach().cpu(), pixel_scale=sc, lat_deg=lat, lon_deg=lon_360)
+        else:
+            th_map = compute_planetary_thermal_map(
+                h_m.detach().cpu(), pixel_scale=sc, lat_deg=lat, planet=planet_l, albedo=a_m.detach().cpu(), n_az=16
+            )
+            dte_map = torch.full_like(h_m.detach().cpu(), 0.5)
         az_str = "/".join(f"{a:.0f}°" for a in (tile.view_azimuths_deg or [tile.sun_az_deg]))
-        ode_sub = f" · ODE: {tile.ode_coverage['summary']}" if tile.ode_coverage else ""
+        ode_sub = f" · ODE: {tile.ode_coverage['summary']}" if tile.ode_coverage and tile.ode_coverage.get("summary") else ""
         viewer_path = export_interactive_viewer(
             h_m,
             a_m,
@@ -171,8 +186,8 @@ def reconstruct_coordinates(
             prior_height=h_lola,
             temp_max_k=th_map.temp_max_k,
             dte_vis=dte_map,
-            title=f"LunarSFS Global — {site_label}",
-            subtitle=f"{tile.imagery_source} + NASA LOLA LDEM_64 · {sc:.1f} m/px · Sun az {az_str} (Δaz {tile.az_spread_deg:.0f}°){ode_sub}",
+            title=f"LunarSFS {planet_l.title()} — {site_label}",
+            subtitle=f"{tile.imagery_source} + {tile.dem_source} · {sc:.1f} m/px · Sun az {az_str} (Δaz {tile.az_spread_deg:.0f}°){ode_sub}",
         )
         metrics_dict = {
             "sub_lola_rms_m": float(g_res["sub_lola_rms_m"]),
@@ -182,7 +197,9 @@ def reconstruct_coordinates(
             "az_spread_deg": float(g_res.get("az_spread_deg", 0.0)),
             "primary_psnr_db": float(g_res.get("primary_psnr_db", 0.0)),
             "has_albedo_anchor": 1.0 if g_res.get("has_albedo_anchor") else 0.0,
+            "temp_max_min_k": float(th_map.summary.get("temp_max_min_k", th_map.temp_max_k.min().item())),
             "temp_max_mean_k": float(th_map.summary["temp_max_mean_k"]),
+            "temp_max_max_k": float(th_map.summary.get("temp_max_max_k", th_map.temp_max_k.max().item())),
             "dte_mean_pct": float(dte_map.mean().item() * 100.0),
             "cache_hit": 1.0 if tile.cache_hit else 0.0,
         }
@@ -191,8 +208,10 @@ def reconstruct_coordinates(
             json.dumps(
                 {
                     "mode": "global",
+                    "planet": planet_l,
                     "tile_id": tile.tile_id,
                     "imagery_source": tile.imagery_source,
+                    "dem_source": tile.dem_source,
                     "view_sources": tile.view_sources,
                     "view_azimuths_deg": tile.view_azimuths_deg,
                     "ode_coverage": tile.ode_coverage,
