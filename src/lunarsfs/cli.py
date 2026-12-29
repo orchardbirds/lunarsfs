@@ -524,6 +524,9 @@ def _run_reconstruct(args: argparse.Namespace) -> None:
         print(f"PSR Fraction : {m['psr_area_pct']:.1f}% (official NASA LPSR)")
         print(f"Unseen HF r  : {m['lola_only_hf_r']:.3f} (LOLA) -> {m['radiosity_3d_hf_r']:.3f} (3D Radiosity)")
         print(f"Mean σ_z     : {m['mean_uncertainty_m']:.2f} m")
+    elif bundle.mode == "global":
+        print(f"Sub-LOLA RMS : {m['sub_lola_rms_m']:.2f} m | Time: {m['elapsed_sec']:.2f} s (neural {m['neural_time_ms']:.0f} ms)")
+        print(f"Peak Temp    : {m['temp_max_mean_k']:.1f} K | Earth DTE: {m['dte_mean_pct']:.0f}%")
     else:
         print(f"Relight PSNR : {m['relight_psnr_db']:.2f} dB (held-out real LROC NAC)")
         print(f"Mean σ_z     : {m['uq_mean_std_m']:.3f} m")
@@ -645,9 +648,9 @@ def build_parser() -> argparse.ArgumentParser:
     rec.add_argument("--lon", type=float, required=True, help="Selenographic East longitude in degrees [-180, 360].")
     rec.add_argument(
         "--mode",
-        choices=["auto", "nac", "shadowcam"],
+        choices=["auto", "nac", "shadowcam", "global"],
         default="auto",
-        help="Data/physics mode (auto selects ShadowCam PSR for lat <= -80°, LROC NAC otherwise).",
+        help="Data/physics mode (auto selects ShadowCam <=-80°, NAC_PHO where available, or Global Whole-Moon anywhere else).",
     )
     rec.add_argument("--name", type=str, default=None, help="Optional human-readable site label.")
     rec.add_argument("--size", type=int, default=160, help="Output patch size in pixels (size × size).")

@@ -16,6 +16,7 @@ from pathlib import Path
 import torch
 
 from lunarsfs.analysis.hazards import analyze_landing_hazards
+from lunarsfs.data.global_moon import fetch_global_moon_tile, solve_global_moon_tile
 from lunarsfs.data.nasa import fetch_lunar_coordinate_stack, load_geotiff_stack
 from lunarsfs.data.shadowcam import fetch_polar_shadowcam_stack, load_shadowcam_psr_stack
 from lunarsfs.device import get_device
@@ -57,12 +58,12 @@ class ReconstructionBundle:
 
 
 def resolve_reconstruction_mode(lat: float, mode: str = "auto") -> str:
-    """Choose `'shadowcam'` for South Pole PSRs (`lat <= -80°`) or `'nac'` elsewhere."""
+    """Choose `'shadowcam'` (South Pole <= -80°), `'nac'`, `'global'`, or `'auto'`."""
     mode_l = mode.lower().strip()
-    if mode_l in {"nac", "shadowcam"}:
+    if mode_l in {"nac", "shadowcam", "global"}:
         return mode_l
     if mode_l != "auto":
-        raise ValueError(f"Unsupported mode {mode!r}; expected 'auto', 'nac', or 'shadowcam'.")
+        raise ValueError(f"Unsupported mode {mode!r}; expected 'auto', 'nac', 'shadowcam', or 'global'.")
     return "shadowcam" if lat <= -80.0 else "nac"
 
 
@@ -87,6 +88,7 @@ def reconstruct_coordinates(
     fast_neural: bool = False,
     instant_neural: bool = False,
     neural_checkpoint: str | Path | None = None,
+    global_span_km: float = 3.2,
     data_dir: str | Path | None = None,
     output_dir: str | Path | None = None,
     seed: int = 42,
@@ -111,6 +113,107 @@ def reconstruct_coordinates(
             f"LunarSFS Any-Coordinate Reconstruction | ({lat:+.4f}°, {lon_360:.4f}°E) | "
             f"mode={chosen_mode} | device={dev}"
         )
+
+    def _run_global_whole_moon() -> ReconstructionBundle:
+        g_cache = Path(data_dir) if data_dir is not None else Path("data") / "global_moon_cache"
+        tile = fetch_global_moon_tile(
+            lat_deg=lat,
+            lon_deg=lon_360,
+            span_km=global_span_km,
+            size_px=size,
+            cache_dir=g_cache,
+            verbose=verbose,
+        )
+        ref_steps = 0 if instant_neural else min(40, max(20, steps // 5))
+        g_res = solve_global_moon_tile(
+            tile,
+            refine_steps=ref_steps,
+            neural_checkpoint=neural_checkpoint,
+            device=dev,
+            verbose=verbose,
+        )
+        h_m = g_res["height_mean"]
+        u_m = g_res["height_std"]
+        a_m = g_res["albedo_mean"]
+        h_lola = g_res["height_lola"]
+        sc = tile.pixel_scale_m
+        site_label = name or f"Moon ({lat:+.3f}°, {lon_360:.3f}°E) · Global SFS"
+
+        dem_tif = export_geotiff(h_m, out_dir / f"{slug}_dem.tif", pixel_scale=sc)
+        unc_tif = export_geotiff(u_m, out_dir / f"{slug}_uncertainty.tif", pixel_scale=sc)
+        alb_tif = export_geotiff(a_m, out_dir / f"{slug}_albedo.tif", pixel_scale=sc)
+        glb_path = export_glb_mesh(h_m, a_m, out_dir / f"{slug}_3d.glb", pixel_scale=sc, vertical_exaggeration=1.6)
+        haz = analyze_landing_hazards(
+            h_m,
+            pixel_scale=sc,
+            uncertainty=u_m,
+            lander_diameter_m=max(15.0, sc * 2.0),
+            min_boulder_height_m=max(1.5, sc * 0.25),
+        )
+        haz_path = save_hazard_dashboard(h_m.detach().cpu().numpy(), haz, sc, site_label, out_dir / f"{slug}_hazards.png")
+        dash_path = haz_path
+
+        th_map = compute_local_thermal_map(h_m.detach().cpu(), pixel_scale=sc, lat_deg=lat, albedo=a_m.detach().cpu(), n_az=16)
+        dte_map = compute_dte_visibility_map(h_m.detach().cpu(), pixel_scale=sc, lat_deg=lat, lon_deg=lon_360)
+        viewer_path = export_interactive_viewer(
+            h_m,
+            a_m,
+            out_dir / f"{slug}_viewer.html",
+            pixel_scale=sc,
+            uncertainty=u_m,
+            hazard_score=haz.ucb_slope_deg,
+            prior_height=h_lola,
+            temp_max_k=th_map.temp_max_k,
+            dte_vis=dte_map,
+            title=f"LunarSFS Global — {site_label}",
+            subtitle=f"{tile.imagery_source} + NASA LOLA LDEM_64 · {sc:.1f} m/px · Sun az {tile.sun_az_deg:.0f}°",
+        )
+        metrics_dict = {
+            "sub_lola_rms_m": float(g_res["sub_lola_rms_m"]),
+            "neural_time_ms": float(g_res["neural_time_ms"]),
+            "elapsed_sec": float(g_res["elapsed_sec"]),
+            "temp_max_mean_k": float(th_map.summary["temp_max_mean_k"]),
+            "dte_mean_pct": float(dte_map.mean().item() * 100.0),
+            "cache_hit": 1.0 if tile.cache_hit else 0.0,
+        }
+        report_path = out_dir / "report.json"
+        report_path.write_text(
+            json.dumps(
+                {
+                    "mode": "global",
+                    "tile_id": tile.tile_id,
+                    "imagery_source": tile.imagery_source,
+                    "site_name": site_label,
+                    "center_lat": lat,
+                    "center_lon": lon_360,
+                    "pixel_scale_m": sc,
+                    "metrics": metrics_dict,
+                    "hazard_summary": haz.summary,
+                },
+                indent=2,
+            )
+        )
+        return ReconstructionBundle(
+            mode="global",
+            site_name=site_label,
+            center_lat=lat,
+            center_lon=lon_360,
+            pixel_scale_m=sc,
+            output_dir=out_dir,
+            dem_tif=dem_tif,
+            uncertainty_tif=unc_tif,
+            albedo_tif=alb_tif,
+            glb_mesh=glb_path,
+            viewer_html=viewer_path,
+            dashboard_png=dash_path,
+            hazards_png=haz_path,
+            report_json=report_path,
+            metrics=metrics_dict,
+            hazard_summary=haz.summary,
+        )
+
+    if chosen_mode == "global":
+        return _run_global_whole_moon()
 
     if chosen_mode == "shadowcam":
         manifest_path = fetch_polar_shadowcam_stack(
@@ -192,17 +295,27 @@ def reconstruct_coordinates(
             hazard_summary=haz.summary,
         )
 
-    # Mid/low-latitude real NASA LROC NAC_PHO photometric stereo
-    manifest_path = fetch_lunar_coordinate_stack(
-        center_lat=lat,
-        center_lon=lon_360,
-        cache_dir=cache_path,
-        size_px=size,
-        max_views=max_views,
-        snap_nearest=snap_nearest,
-        site_name=name,
-        verbose=verbose,
-    )
+    # Mid/low-latitude real NASA LROC NAC_PHO photometric stereo (with automatic Virtual Whole-Moon fallback!)
+    try:
+        manifest_path = fetch_lunar_coordinate_stack(
+            center_lat=lat,
+            center_lon=lon_360,
+            cache_dir=cache_path,
+            size_px=size,
+            max_views=max_views,
+            snap_nearest=snap_nearest,
+            site_name=name,
+            verbose=verbose,
+        )
+    except Exception as exc:
+        if mode.lower().strip() == "auto":
+            if verbose:
+                print(
+                    f"[Auto-Fallback -> Virtual Whole Moon] No curated NAC_PHO stack at ({lat:+.3f}°, {lon_360:.3f}°E) "
+                    f"({exc}); streaming global NASA LOLA + Kaguya TC Ortho instead!"
+                )
+            return _run_global_whole_moon()
+        raise
     scene_probe, _ = load_geotiff_stack(manifest_path, lola_blur_sigma_m=lola_blur_m, device=dev)
     patch_extent_m = scene_probe.height_gt.shape[0] * scene_probe.pixel_scale
     eff_lola_sigma_m = min(lola_blur_m, max(4.5, 0.11 * patch_extent_m))
