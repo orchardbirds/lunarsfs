@@ -817,23 +817,41 @@ def create_server(host: str = "127.0.0.1", port: int = 8765, work_dir: str | Pat
                 self._send_json(store.list_existing_outputs())
                 return
 
+            if path == "/api/ode":
+                qs = urllib.parse.parse_qs(parsed.query)
+                lat = float(qs.get("lat", ["-43.31"])[0])
+                lon = float(qs.get("lon", ["348.64"])[0]) % 360.0
+                from lunarsfs.data.ode import query_ode_lunar_coverage
+
+                cov = query_ode_lunar_coverage(lat, lon, radius_deg=0.05, max_nac=12, timeout=8)
+                self._send_json(cov.to_dict())
+                return
+
             if path == "/api/probe":
                 qs = urllib.parse.parse_qs(parsed.query)
                 lat = float(qs.get("lat", ["20.1908"])[0])
                 lon = float(qs.get("lon", ["30.7717"])[0]) % 360.0
                 mode = resolve_reconstruction_mode(lat, "auto")
+                from lunarsfs.data.ode import query_ode_lunar_coverage
+
+                ode_cov = query_ode_lunar_coverage(lat, lon, radius_deg=0.05, max_nac=12, timeout=8)
+                ode_line = f"NASA ODE Sub-Meter Archive: {ode_cov.summary_line()}"
                 if mode == "shadowcam":
                     summary = (
                         f"Coordinate ({lat:+.3f}°, {lon:.3f}°E) is in the South Pole PSR Zone (≤ −80°S).\n"
                         f"Auto-mode: KPLO ShadowCam 1+2-Bounce Macro-Wall Radiosity + NASA PGDA LOLA.\n"
+                        f"{ode_line}\n"
                         f"Click 'Stream NASA & Reconstruct 3D' to fetch live ShadowCam COGs!"
                     )
-                    self._send_json({"mode": mode, "summary": summary})
+                    self._send_json({"mode": mode, "summary": summary, "ode": ode_cov.to_dict()})
                     return
                 try:
                     nearby = find_nearest_nac_pho_sites(lat, lon, max_results=4)
                     if nearby:
-                        lines = [f"Auto-mode: NASA LRO LROC NAC_PHO Photometric Stereo near ({lat:+.3f}°, {lon:.3f}°E):"]
+                        lines = [
+                            f"Auto-mode: NASA LRO LROC NAC_PHO Photometric Stereo near ({lat:+.3f}°, {lon:.3f}°E):",
+                            ode_line,
+                        ]
                         for s in nearby:
                             lines.append(
                                 f"  • {s['pho_folder']}: ({s['lat_deg']:+.3f}°, {s['lon_deg']:.3f}°E) — "
@@ -842,12 +860,16 @@ def create_server(host: str = "127.0.0.1", port: int = 8765, work_dir: str | Pat
                         summary = "\n".join(lines)
                     else:
                         summary = (
-                            f"100% Covered via Virtual Whole-Moon Engine at ({lat:+.3f}°, {lon:.3f}°E)!\n"
-                            f"Streams JAXA Kaguya TC Ortho (10 m/px) + NASA LOLA LDEM_64 + SolarConditionedUNet (~2 s)."
+                            f"100% Covered via Multi-View Virtual Whole-Moon Engine at ({lat:+.3f}°, {lon:.3f}°E)!\n"
+                            f"Streams JAXA Kaguya TC Ortho + NASA LROC WAC + Lunar Orbiter + Clementine 750nm Albedo + LOLA (~2–3 s).\n"
+                            f"{ode_line}"
                         )
                 except Exception as exc:
-                    summary = f"Offline or NASA ODE unreachable ({exc}). You can still explore local cached sites below!"
-                self._send_json({"mode": mode, "summary": summary})
+                    summary = (
+                        f"Multi-View Virtual Whole-Moon ready at ({lat:+.3f}°, {lon:.3f}°E).\n"
+                        f"{ode_line}\n(Nearby NAC_PHO catalog lookup note: {exc})"
+                    )
+                self._send_json({"mode": mode, "summary": summary, "ode": ode_cov.to_dict()})
                 return
 
             if path.startswith("/api/jobs/"):

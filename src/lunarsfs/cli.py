@@ -510,6 +510,8 @@ def _run_reconstruct(args: argparse.Namespace) -> None:
         fast_neural=args.fast,
         instant_neural=args.instant,
         neural_checkpoint=args.neural_ckpt,
+        multiview_global=not args.single_view,
+        query_ode=not args.no_ode,
         data_dir=args.data_dir,
         output_dir=args.output,
         seed=args.seed,
@@ -525,6 +527,10 @@ def _run_reconstruct(args: argparse.Namespace) -> None:
         print(f"Unseen HF r  : {m['lola_only_hf_r']:.3f} (LOLA) -> {m['radiosity_3d_hf_r']:.3f} (3D Radiosity)")
         print(f"Mean σ_z     : {m['mean_uncertainty_m']:.2f} m")
     elif bundle.mode == "global":
+        k_v = int(m.get("num_views", 1))
+        d_az = m.get("az_spread_deg", 0.0)
+        alb_s = " + Clementine 750nm Albedo" if m.get("has_albedo_anchor", 0.0) > 0.5 else ""
+        print(f"Views        : {k_v} spacecraft view(s) (Δaz {d_az:.0f}°{alb_s}) | PSNR {m.get('primary_psnr_db', 0.0):.2f} dB")
         print(f"Sub-LOLA RMS : {m['sub_lola_rms_m']:.2f} m | Time: {m['elapsed_sec']:.2f} s (neural {m['neural_time_ms']:.0f} ms)")
         print(f"Peak Temp    : {m['temp_max_mean_k']:.1f} K | Earth DTE: {m['dte_mean_pct']:.0f}%")
     else:
@@ -536,6 +542,36 @@ def _run_reconstruct(args: argparse.Namespace) -> None:
     print(f"  - 3D Mesh   : {bundle.glb_mesh}")
     print(f"  - GeoTIFFs  : {bundle.dem_tif}, {bundle.uncertainty_tif}, {bundle.albedo_tif}")
     print(f"  - Reports   : {bundle.dashboard_png}, {bundle.hazards_png}, {bundle.report_json}")
+
+
+def _run_ode_probe(args: argparse.Namespace) -> None:
+    """Query live NASA PDS Orbital Data Explorer (ODE) coverage for any lunar coordinate."""
+    from lunarsfs.data.ode import query_ode_lunar_coverage
+
+    cov = query_ode_lunar_coverage(
+        lat_deg=args.lat,
+        lon_deg=args.lon,
+        radius_deg=args.radius_deg,
+        max_nac=args.max_nac,
+    )
+    print(f"\n=== NASA PDS ODE Archive Coverage ({cov.lat_deg:+.4f}°, {cov.lon_deg:.4f}°E, ±{cov.radius_deg:.3f}°) ===")
+    print(f"Summary      : {cov.summary_line()}")
+    if cov.nac_incidence_range_deg:
+        lo, hi = cov.nac_incidence_range_deg
+        print(f"Sun Geometry : Incidence {lo:.1f}°–{hi:.1f}° | Azimuth spread Δaz = {cov.nac_az_spread_deg:.1f}°")
+    if cov.sdppho_folders:
+        print(f"SDPPHO Stacks: {', '.join(cov.sdppho_folders)}")
+    if cov.aspdtm_urls:
+        print(f"Stereo DTMs  : {cov.aspdtm_count} NASA ASPDTM product(s)")
+        for u in cov.aspdtm_urls[:3]:
+            print(f"  - {u}")
+    if cov.nac_products:
+        print(f"\nTop overlapping calibrated sub-meter LROC NAC frames ({len(cov.nac_products)}):")
+        for p in cov.nac_products[:8]:
+            az_s = f"az={p.sun_az_deg:5.1f}°" if p.sun_az_deg is not None else "az=  n/a"
+            inc_s = f"inc={p.incidence_deg:4.1f}°" if p.incidence_deg is not None else "inc= n/a"
+            em_s = f"em={p.emission_deg:4.1f}°" if p.emission_deg is not None else "em= n/a"
+            print(f"  • {p.product_id:<16s} {p.resolution_m:5.2f} m/px  {inc_s}  {em_s}  {az_s}  {p.observation_utc[:19]}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -675,11 +711,31 @@ def build_parser() -> argparse.ArgumentParser:
         help="Pure single-pass zero-shot SolarConditionedUNet inference (<0.2 s, no iterative refinement).",
     )
     rec.add_argument("--neural-ckpt", type=str, default=None, help="Optional path to SolarConditionedUNet .pt weights.")
+    rec.add_argument(
+        "--single-view",
+        action="store_true",
+        help="In global mode, use only single-view Kaguya TC Ortho instead of multi-spacecraft + Clementine stack.",
+    )
+    rec.add_argument(
+        "--no-ode",
+        action="store_true",
+        help="Skip live NASA PDS ODE archive coverage query in global mode.",
+    )
     rec.add_argument("--data-dir", type=str, default=None, help="Cache directory for streamed NASA cutouts.")
     rec.add_argument("--output", type=str, default=None, help="Output directory for GeoTIFF/.glb/WebGL artifacts.")
     rec.add_argument("--seed", type=int, default=42)
     rec.add_argument("--device", type=str, default="auto")
     rec.set_defaults(func=_run_reconstruct)
+
+    ode_cmd = sub.add_parser(
+        "ode",
+        help="Query live NASA PDS ODE for overlapping sub-meter LROC NAC, SDPPHO, and ASPDTM products at any (lat, lon).",
+    )
+    ode_cmd.add_argument("--lat", type=float, required=True, help="Selenographic latitude in degrees [-90, 90].")
+    ode_cmd.add_argument("--lon", type=float, required=True, help="Selenographic East longitude in degrees [-180, 360].")
+    ode_cmd.add_argument("--radius-deg", type=float, default=0.05, help="Search half-box in degrees (default 0.05° ≈ 1.5 km).")
+    ode_cmd.add_argument("--max-nac", type=int, default=16, help="Maximum overlapping CDRNAC4 frames to list.")
+    ode_cmd.set_defaults(func=_run_ode_probe)
 
     app_cmd = sub.add_parser(
         "app",

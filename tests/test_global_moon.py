@@ -73,3 +73,78 @@ def test_studio_app_includes_3d_moon_globe_and_whole_moon_mode() -> None:
     assert "btnFarside" in html
     assert "Virtual Whole-Moon" in html
     assert "Tsiolkovskiy" in html
+
+
+def test_multiview_global_solver_with_albedo_anchor() -> None:
+    """Multi-view opposite-Sun global stack + Clementine albedo prior disentangles relief cleanly."""
+    H, W = 48, 48
+    scale = 20.0
+    yy, xx = torch.meshgrid(torch.linspace(-1, 1, H), torch.linspace(-1, 1, W), indexing="ij")
+    dem_true = (-3200.0 + 45.0 * torch.exp(-(xx * xx + yy * yy) / 0.20)).numpy().astype(np.float32)
+    lola_blur = (-3200.0 + 30.0 * torch.exp(-(xx * xx + yy * yy) / 0.45)).numpy().astype(np.float32)
+    albedo_true = (0.12 + 0.05 * torch.exp(-((xx - 0.35) ** 2 + (yy + 0.2) ** 2) / 0.12)).numpy().astype(np.float32)
+
+    nrm = height_to_normals(torch.from_numpy(dem_true), pixel_scale=scale)
+    el = math.radians(28.0)
+    sv1 = np.array([math.cos(el) * math.sin(math.radians(105.0)), math.cos(el) * math.cos(math.radians(105.0)), math.sin(el)], dtype=np.float32)
+    sv2 = np.array([math.cos(el) * math.sin(math.radians(255.0)), math.cos(el) * math.cos(math.radians(255.0)), math.sin(el)], dtype=np.float32)
+
+    img1 = (albedo_true * np.clip((nrm.numpy() * sv1).sum(axis=-1), 0.05, 1.0)).astype(np.float32)
+    img2 = (albedo_true * np.clip((nrm.numpy() * sv2).sum(axis=-1), 0.05, 1.0)).astype(np.float32)
+
+    tile = GlobalMoonTile(
+        tile_id="test_mv_tile",
+        lat_deg=9.62,
+        lon_deg=339.92,
+        span_km=1.0,
+        pixel_scale_m=scale,
+        image=img1,
+        lola_dem_m=lola_blur,
+        sun_vec=sv1,
+        sun_az_deg=105.0,
+        sun_el_deg=28.0,
+        imagery_source="Multi-View (Test Kaguya + Test WAC + Clementine Albedo)",
+        images=np.stack([img1, img2], axis=0),
+        sun_vecs=np.stack([sv1, sv2], axis=0),
+        view_sources=["Kaguya TC", "LROC WAC"],
+        view_weights=[1.0, 0.4],
+        view_blur_sigmas=[0.0, 1.2],
+        view_azimuths_deg=[105.0, 255.0],
+        albedo_prior=albedo_true,
+        az_spread_deg=150.0,
+    )
+    res = solve_global_moon_tile(tile, refine_steps=15, device="cpu", verbose=False)
+    assert res["num_views"] == 2
+    assert res["az_spread_deg"] == 150.0
+    assert res["has_albedo_anchor"] is True
+    assert res["primary_psnr_db"] > 20.0
+    assert res["sub_lola_rms_m"] < 50.0, f"Unexpected LOLA datum offset: {res['sub_lola_rms_m']:.2f} m"
+    assert torch.isfinite(res["height_mean"]).all()
+    assert torch.isfinite(res["height_std"]).all()
+
+
+def test_ode_helpers_and_cli_subcommand() -> None:
+    """Verify NASA ODE coverage formatting helpers and `lunarsfs ode` CLI parser."""
+    from lunarsfs.cli import build_parser
+    from lunarsfs.data.ode import ODELunarCoverage, _angular_spread_deg, _extract_sdppho_folder
+
+    assert abs(_angular_spread_deg([100.0, 250.0]) - 150.0) < 1e-5
+    assert _extract_sdppho_folder({"External_url": "https://pds.lroc.im-ldi.com/.../NAC_PHO/E199N0308/M123.xml"}) == "E199N0308"
+
+    cov = ODELunarCoverage(
+        lat_deg=-43.31,
+        lon_deg=348.64,
+        radius_deg=0.05,
+        nac_count=12,
+        best_nac_res_m=0.49,
+        nac_az_spread_deg=142.0,
+        aspdtm_count=5,
+    )
+    s = cov.summary_line()
+    assert "12+ LROC NAC" in s and "0.49 m/px" in s and "5 NASA Stereo DTM" in s
+
+    p = build_parser()
+    args_ode = p.parse_args(["ode", "--lat", "-43.31", "--lon", "348.64"])
+    assert args_ode.command == "ode" and abs(args_ode.lat + 43.31) < 1e-6
+    args_rec = p.parse_args(["reconstruct", "--lat", "9.62", "--lon", "339.92", "--mode", "global", "--single-view", "--no-ode"])
+    assert args_rec.single_view is True and args_rec.no_ode is True

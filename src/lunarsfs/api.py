@@ -89,6 +89,8 @@ def reconstruct_coordinates(
     instant_neural: bool = False,
     neural_checkpoint: str | Path | None = None,
     global_span_km: float = 3.2,
+    multiview_global: bool = True,
+    query_ode: bool = True,
     data_dir: str | Path | None = None,
     output_dir: str | Path | None = None,
     seed: int = 42,
@@ -121,6 +123,8 @@ def reconstruct_coordinates(
             lon_deg=lon_360,
             span_km=global_span_km,
             size_px=size,
+            multiview=multiview_global,
+            query_ode=query_ode,
             cache_dir=g_cache,
             verbose=verbose,
         )
@@ -155,6 +159,8 @@ def reconstruct_coordinates(
 
         th_map = compute_local_thermal_map(h_m.detach().cpu(), pixel_scale=sc, lat_deg=lat, albedo=a_m.detach().cpu(), n_az=16)
         dte_map = compute_dte_visibility_map(h_m.detach().cpu(), pixel_scale=sc, lat_deg=lat, lon_deg=lon_360)
+        az_str = "/".join(f"{a:.0f}°" for a in (tile.view_azimuths_deg or [tile.sun_az_deg]))
+        ode_sub = f" · ODE: {tile.ode_coverage['summary']}" if tile.ode_coverage else ""
         viewer_path = export_interactive_viewer(
             h_m,
             a_m,
@@ -166,12 +172,16 @@ def reconstruct_coordinates(
             temp_max_k=th_map.temp_max_k,
             dte_vis=dte_map,
             title=f"LunarSFS Global — {site_label}",
-            subtitle=f"{tile.imagery_source} + NASA LOLA LDEM_64 · {sc:.1f} m/px · Sun az {tile.sun_az_deg:.0f}°",
+            subtitle=f"{tile.imagery_source} + NASA LOLA LDEM_64 · {sc:.1f} m/px · Sun az {az_str} (Δaz {tile.az_spread_deg:.0f}°){ode_sub}",
         )
         metrics_dict = {
             "sub_lola_rms_m": float(g_res["sub_lola_rms_m"]),
             "neural_time_ms": float(g_res["neural_time_ms"]),
             "elapsed_sec": float(g_res["elapsed_sec"]),
+            "num_views": float(g_res.get("num_views", 1)),
+            "az_spread_deg": float(g_res.get("az_spread_deg", 0.0)),
+            "primary_psnr_db": float(g_res.get("primary_psnr_db", 0.0)),
+            "has_albedo_anchor": 1.0 if g_res.get("has_albedo_anchor") else 0.0,
             "temp_max_mean_k": float(th_map.summary["temp_max_mean_k"]),
             "dte_mean_pct": float(dte_map.mean().item() * 100.0),
             "cache_hit": 1.0 if tile.cache_hit else 0.0,
@@ -183,6 +193,9 @@ def reconstruct_coordinates(
                     "mode": "global",
                     "tile_id": tile.tile_id,
                     "imagery_source": tile.imagery_source,
+                    "view_sources": tile.view_sources,
+                    "view_azimuths_deg": tile.view_azimuths_deg,
+                    "ode_coverage": tile.ode_coverage,
                     "site_name": site_label,
                     "center_lat": lat,
                     "center_lon": lon_360,
