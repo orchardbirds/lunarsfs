@@ -170,7 +170,7 @@ def test_github_pages_viewer_embeds_3d_globe_and_atlas_manifest_loader(tmp_path)
     enc = encode_site_payload(site)
     assert enc["body"] == "moon" and enc["category"] == "global_mv" and enc["H"] == 32
 
-    out = export_multisite_demo([site], tmp_path / "index.html", enable_globe=True)
+    out = export_multisite_demo([site], tmp_path / "index.html", enable_globe=True, enable_ml_lab=True)
     html = out.read_text(encoding="utf-8")
     assert "globeCanvas" in html
     assert "atlas/atlas_manifest.json" in html
@@ -179,6 +179,7 @@ def test_github_pages_viewer_embeds_3d_globe_and_atlas_manifest_loader(tmp_path)
     assert "assets/mars_mdim_1024.jpg" in html
     assert "gPlanetMercury" in html and "gPlanetMars" in html
     assert "gBtnFarside" in html
+    assert "mlLabSection" in html and "models/solar_unet_v1.onnx" in html and "mlRunBtn" in html
 
 
 def test_global_planet_mercury_and_mars_offline_solver_and_cli() -> None:

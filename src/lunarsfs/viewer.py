@@ -234,11 +234,15 @@ def export_multisite_demo(
     sites: list[dict[str, object]],
     out_path: str | Path,
     page_title: str = "LunarSFS — Turning Moon Shadows into 3D",
-    page_subtitle: str = "Real NASA ShadowCam & LROC NAC Photometric Stereo · 3D Spin-the-Moon Globe · Ice Cold-Traps · Artemis Rover Simulator",
+    page_subtitle: str = "Real NASA ShadowCam & LROC NAC Photometric Stereo · 3D Spin-the-Planet Globe · Live In-Browser ML · Artemis Rover Simulator",
     show_showcase_footer: bool = True,
     enable_globe: bool = False,
     globe_texture_url: str = "assets/moon_wac_1024.jpg",
     atlas_manifest_url: str = "atlas/atlas_manifest.json",
+    enable_ml_lab: bool = False,
+    onnx_model_url: str = "models/solar_unet_v1.onnx",
+    ort_js_url: str = "vendor/ort/ort.wasm.min.js",
+    ort_wasm_prefix: str = "vendor/ort/",
 ) -> Path:
     """Export a single- or multi-site interactive 3D + 2D WebGL2 lunar mission showcase."""
     out_path = Path(out_path)
@@ -580,7 +584,76 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
   .mw-row {{ display: flex; gap: 6px; flex-wrap: wrap; }}
   .globe-showcase.collapsed .globe-body {{ display: none; }}
   .globe-showcase.collapsed .globe-head {{ margin-bottom: 0; }}
+  .ml-lab {{
+    margin-top: 20px; background: linear-gradient(180deg, rgba(16,22,38,0.97), rgba(10,14,24,0.99));
+    border: 1px solid rgba(168,85,247,0.42); border-radius: 14px; padding: 16px 18px;
+    box-shadow: 0 10px 32px rgba(0,0,0,0.45);
+  }}
+  .ml-head {{
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    margin-bottom: 10px;
+  }}
+  .ml-head h2 {{ margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; color: #f3e8ff; }}
+  .ml-badge {{
+    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    background: rgba(168,85,247,0.20); border: 1px solid rgba(192,132,252,0.55); color: #e9d5ff;
+  }}
+  .ml-flow {{
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;
+    font-size: 11.8px; color: var(--muted); line-height: 1.45;
+  }}
+  .ml-step {{
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px;
+    color: #d8e4f8; font-weight: 600;
+  }}
+  .ml-toolbar {{
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+    margin-bottom: 14px;
+  }}
+  .ml-ctrl {{ display: flex; align-items: center; gap: 8px; font-size: 12px; color: #cbd5e1; }}
+  .ml-ctrl input[type=range] {{ width: 92px; accent-color: #c084fc; }}
+  .ml-btn {{
+    background: linear-gradient(135deg, #9333ea, #6366f1); border: 1px solid rgba(216,180,254,0.65);
+    color: #fff; padding: 7px 14px; border-radius: 8px; font-size: 12.2px; font-weight: 700; cursor: pointer;
+    transition: transform 0.12s ease, opacity 0.12s ease;
+  }}
+  .ml-btn:hover {{ transform: translateY(-1px); }}
+  .ml-btn:disabled {{ opacity: 0.55; cursor: wait; }}
+  .ml-btn-sec {{
+    background: rgba(56,189,248,0.16); border: 1px solid rgba(56,189,248,0.55); color: #bae6fd;
+    padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+  }}
+  .ml-btn-sec:disabled {{ opacity: 0.4; cursor: not-allowed; }}
+  .ml-upload-lbl {{
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px;
+    background: #141d2e; border: 1px solid var(--border); color: #cbd5e1; font-size: 11.8px; font-weight: 600; cursor: pointer;
+  }}
+  .ml-upload-lbl:hover {{ border-color: #c084fc; color: #fff; }}
+  .ml-grid {{
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+  }}
+  @media (max-width: 900px) {{ .ml-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
+  .ml-card {{
+    background: #080c15; border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+    display: flex; flex-direction: column; gap: 6px;
+  }}
+  .ml-card-title {{ font-size: 11.5px; font-weight: 700; color: #e2e8f0; display: flex; justify-content: space-between; }}
+  .ml-card canvas {{
+    width: 100%; aspect-ratio: 1 / 1; border-radius: 7px; background: #04070d;
+    image-rendering: pixelated; border: 1px solid rgba(255,255,255,0.06);
+  }}
+  .ml-card-sub {{ font-family: ui-monospace, monospace; font-size: 10.6px; color: var(--muted); }}
+  .ml-kpis {{
+    display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-family: ui-monospace, monospace;
+    font-size: 11.5px; color: #cbd5e1;
+  }}
+  .ml-kpi {{
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+  }}
+  .ml-kpi strong {{ color: #e9d5ff; }}
 </style>
+{"" if not enable_ml_lab else f'<script src="{ort_js_url}"></script>'}
 </head>
 <body>
 <header>
@@ -592,6 +665,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
       </div>
       <a class="gh-link" href="https://github.com/orchardbirds/lunarsfs" target="_blank" rel="noopener">GitHub ↗</a>
       <a class="gh-link" href="https://pypi.org/project/lunarsfs/" target="_blank" rel="noopener">PyPI v0.5.0 ↗</a>
+      {"" if not enable_ml_lab else '<a class="gh-link" href="#mlLabSection" style="border-color:rgba(192,132,252,0.65);color:#e9d5ff;">🧠 Live ML Lab ↓</a>'}
     </div>
     {site_pills_block}
   </div>
@@ -798,6 +872,75 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
       </div>
     </aside>
   </div>
+  {"" if not enable_ml_lab else '''
+  <section class="ml-lab" id="mlLabSection">
+    <div class="ml-head">
+      <h2>🧠 ML Lab — Live In-Browser Neural SFS <span class="ml-badge">SolarConditionedUNet · 1.03M Params · ONNX WASM</span></h2>
+      <span id="mlStatus" style="font-family:ui-monospace,monospace;font-size:11.8px;color:#c4b5fd;">Ready · Runs 100% inside your browser (zero server!)</span>
+    </div>
+    <div class="ml-flow">
+      <span class="ml-step">1. 2D Shaded Photo(s) + Sun Vectors + Blurry LOLA Prior</span>
+      <span>→</span>
+      <span class="ml-step" style="border-color:rgba(192,132,252,0.55);color:#f3e8ff;">2. Self-Supervised Sun-Attention U-Net (Zero Ground-Truth Training)</span>
+      <span>→</span>
+      <span class="ml-step">3. Instant 3D Height Δh + Albedo + Uncertainty σ_z</span>
+    </div>
+    <div class="ml-toolbar">
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+        <label class="ml-ctrl">
+          <span>Sun Views K: <strong id="mlKVal" style="color:#e9d5ff;">1</strong></span>
+          <input id="mlKSlider" type="range" min="1" max="4" step="1" value="1" />
+        </label>
+        <label class="ml-ctrl">
+          <span>Sun Az: <strong id="mlAzVal" style="color:#e9d5ff;">255°</strong></span>
+          <input id="mlAzSlider" type="range" min="0" max="355" step="5" value="255" />
+        </label>
+        <label class="ml-ctrl">
+          <span>El: <strong id="mlElVal" style="color:#e9d5ff;">24°</strong></span>
+          <input id="mlElSlider" type="range" min="10" max="45" step="2" value="24" />
+        </label>
+        <label class="ml-upload-lbl" title="Run SolarConditionedUNet live on your own 2D crater photo!">
+          📁 Upload 2D Photo
+          <input id="mlPhotoUpload" type="file" accept="image/*" style="display:none;" />
+        </label>
+        <button class="g-btn" id="mlClearUploadBtn" style="display:none;">Use Active Site</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="ml-btn" id="mlRunBtn">▶ Run Neural Network In Browser</button>
+        <button class="ml-btn-sec" id="mlPush3dBtn" disabled>✨ Orbit Live ML Output in 3D</button>
+      </div>
+    </div>
+    <div class="ml-grid">
+      <div class="ml-card">
+        <div class="ml-card-title"><span>1. Input 2D Photo(s)</span><span id="mlInTag" style="color:#9ecbff;">K=1</span></div>
+        <canvas id="mlCanInput" width="96" height="96"></canvas>
+        <div class="ml-card-sub" id="mlInSub">Simulated/real shaded input fed to U-Net</div>
+      </div>
+      <div class="ml-card">
+        <div class="ml-card-title"><span>2. ML 3D Relief (Δh)</span><span id="mlDhTag" style="color:#67e8f9;">—</span></div>
+        <canvas id="mlCanHeight" width="96" height="96"></canvas>
+        <div class="ml-card-sub" id="mlDhSub">Predicted sub-LOLA craters &amp; peaks (m)</div>
+      </div>
+      <div class="ml-card">
+        <div class="ml-card-title"><span>3. ML Disentangled Albedo</span><span id="mlAlbTag" style="color:#fde68a;">—</span></div>
+        <canvas id="mlCanAlbedo" width="96" height="96"></canvas>
+        <div class="ml-card-sub" id="mlAlbSub">Surface reflectance separated from slopes</div>
+      </div>
+      <div class="ml-card">
+        <div class="ml-card-title"><span>4. ML Uncertainty (σ_z)</span><span id="mlSigTag" style="color:#fca5a5;">—</span></div>
+        <canvas id="mlCanSigma" width="96" height="96"></canvas>
+        <div class="ml-card-sub" id="mlSigSub">Try K=1 → K=4 to watch uncertainty shrink!</div>
+      </div>
+    </div>
+    <div class="ml-kpis" id="mlKpis">
+      <div class="ml-kpi">Model: <strong>solar_unet_v1.onnx (3.96 MB)</strong></div>
+      <div class="ml-kpi">Latency: <strong id="mlKpiMs">—</strong></div>
+      <div class="ml-kpi">Sub-LOLA Relief RMS: <strong id="mlKpiRms">—</strong></div>
+      <div class="ml-kpi">Mean Uncertainty σ_z: <strong id="mlKpiSig">—</strong></div>
+      <div class="ml-kpi">vs. Reference Site: <strong id="mlKpiAcc">—</strong></div>
+    </div>
+  </section>
+  '''}
   {footer_html}
 </div>
 
@@ -838,6 +981,9 @@ const DECODED = SITES.map(decodeSiteObj);
 const GLOBE_ENABLED = {"true" if enable_globe else "false"};
 const GLOBE_TEXTURE_URL = {json.dumps(globe_texture_url)};
 const ATLAS_MANIFEST_URL = {json.dumps(atlas_manifest_url)};
+const ML_LAB_ENABLED = {"true" if enable_ml_lab else "false"};
+const ONNX_MODEL_URL = {json.dumps(onnx_model_url)};
+const ORT_WASM_PREFIX = {json.dumps(ort_wasm_prefix)};
 
 // --- Lunar Day Solar Illumination % map (16-azimuth horizon ray-marching) ---
 function computeSolarMap(s, elDeg) {{
@@ -3047,6 +3193,388 @@ void main() {{
 
     syncGlobeToSite(0);
     renderGlobe();
+  }})();
+}}
+
+// --- Live In-Browser ML Lab (ONNX Runtime Web · SolarConditionedUNet 1.03M params) ---
+if (ML_LAB_ENABLED) {{
+  (function initMlLab() {{
+    const M = 96;
+    const mlStatus = document.getElementById("mlStatus");
+    const mlRunBtn = document.getElementById("mlRunBtn");
+    const mlPush3dBtn = document.getElementById("mlPush3dBtn");
+    const mlKSlider = document.getElementById("mlKSlider");
+    const mlAzSlider = document.getElementById("mlAzSlider");
+    const mlElSlider = document.getElementById("mlElSlider");
+    const mlUpload = document.getElementById("mlPhotoUpload");
+    const mlClearUploadBtn = document.getElementById("mlClearUploadBtn");
+    const canIn = document.getElementById("mlCanInput");
+    const canH = document.getElementById("mlCanHeight");
+    const canA = document.getElementById("mlCanAlbedo");
+    const canS = document.getElementById("mlCanSigma");
+
+    let ortSession = null;
+    let customPhotoArr = null;
+    let customPhotoName = "";
+    let lastMlResult = null;
+
+    function resampleBilinear(src, sH, sW, dH, dW) {{
+      const out = new Float32Array(dH * dW);
+      for (let r = 0; r < dH; r++) {{
+        const fy = (r / (dH - 1)) * (sH - 1);
+        const y0 = Math.floor(fy), y1 = Math.min(sH - 1, y0 + 1), wy = fy - y0;
+        for (let c = 0; c < dW; c++) {{
+          const fx = (c / (dW - 1)) * (sW - 1);
+          const x0 = Math.floor(fx), x1 = Math.min(sW - 1, x0 + 1), wx = fx - x0;
+          const v00 = src[y0 * sW + x0], v01 = src[y0 * sW + x1];
+          const v10 = src[y1 * sW + x0], v11 = src[y1 * sW + x1];
+          out[r * dW + c] = (v00 * (1 - wx) + v01 * wx) * (1 - wy) + (v10 * (1 - wx) + v11 * wx) * wy;
+        }}
+      }}
+      return out;
+    }}
+
+    function sunVecFromAzEl(azDeg, elDeg) {{
+      const az = azDeg * Math.PI / 180.0, el = elDeg * Math.PI / 180.0;
+      return [Math.cos(el) * Math.sin(az), Math.cos(el) * Math.cos(az), Math.sin(el)];
+    }}
+
+    // Matches lunarsfs.physics.normals.height_to_normals + lunar_lambert_reflectance exactly
+    function computeNormalsAndSlope(h, N, scale) {{
+      const nx = new Float32Array(N * N), ny = new Float32Array(N * N), nz = new Float32Array(N * N);
+      const slope = new Float32Array(N * N);
+      for (let r = 0; r < N; r++) {{
+        const r0 = Math.max(0, r - 1), r1 = Math.min(N - 1, r + 1);
+        const dyDist = (r1 - r0) * scale;
+        for (let c = 0; c < N; c++) {{
+          const c0 = Math.max(0, c - 1), c1 = Math.min(N - 1, c + 1);
+          const dxDist = (c1 - c0) * scale;
+          const dzdx = (h[r * N + c1] - h[r * N + c0]) / dxDist;
+          // North is -row (row 0 = North), so dz/dNorth = -(h[r1] - h[r0]) / dyDist
+          const dzdn = -(h[r1 * N + c] - h[r0 * N + c]) / dyDist;
+          const idx = r * N + c;
+          const inv = 1.0 / Math.sqrt(dzdx * dzdx + dzdn * dzdn + 1.0);
+          nx[idx] = -dzdx * inv;
+          ny[idx] = -dzdn * inv;
+          nz[idx] = inv;
+          slope[idx] = Math.min(1.5, Math.sqrt(dzdx * dzdx + dzdn * dzdn + 1e-8));
+        }}
+      }}
+      return {{ nx, ny, nz, slope }};
+    }}
+
+    function renderLunarLambertJS(nrm, alb, sv, N) {{
+      const out = new Float32Array(N * N);
+      const cosPh = Math.max(-1, Math.min(1, sv[2]));
+      const phDeg = Math.acos(cosPh) * 180.0 / Math.PI;
+      const L = Math.max(0, Math.min(1, 1.0 - 0.019 * phDeg + 2.42e-4 * phDeg * phDeg - 1.46e-6 * phDeg * phDeg * phDeg));
+      for (let i = 0; i < N * N; i++) {{
+        const mu0 = nrm.nx[i] * sv[0] + nrm.ny[i] * sv[1] + nrm.nz[i] * sv[2];
+        if (mu0 <= 0) {{ out[i] = 0.002; continue; }}
+        const mu = Math.max(1e-4, nrm.nz[i]);
+        const ls = (2.0 * mu0) / (mu0 + mu + 1e-6);
+        const brdf = (1.0 - L) * mu0 + L * ls;
+        out[i] = Math.max(0.002, alb[i] * brdf);
+      }}
+      return out;
+    }}
+
+    function medianOf(arr) {{
+      const tmp = Float32Array.from(arr);
+      tmp.sort();
+      return tmp[Math.floor(tmp.length / 2)];
+    }}
+
+    function drawHeatmap(canvasEl, arr, vmin, vmax, palette) {{
+      const ctx = canvasEl.getContext("2d");
+      const im = ctx.createImageData(M, M);
+      const span = Math.max(vmax - vmin, 1e-6);
+      for (let i = 0; i < M * M; i++) {{
+        const t = Math.max(0, Math.min(1, (arr[i] - vmin) / span));
+        let r, g, b;
+        if (palette === "gray") {{
+          r = g = b = Math.round(t * 255);
+        }} else if (palette === "diverging") {{
+          // Cool blue (negative crater) -> dark slate (0) -> warm gold/white (positive peak)
+          if (t < 0.5) {{
+            const k = t * 2.0;
+            r = Math.round(20 + 25 * k); g = Math.round(90 + 30 * k); b = Math.round(235 - 95 * k);
+          }} else {{
+            const k = (t - 0.5) * 2.0;
+            r = Math.round(45 + 210 * k); g = Math.round(120 + 110 * k); b = Math.round(140 - 60 * k);
+          }}
+        }} else {{
+          // Turbo-like uncertainty map: deep blue -> cyan -> amber -> red
+          if (t < 0.35) {{
+            const k = t / 0.35;
+            r = Math.round(18 + 20 * k); g = Math.round(40 + 165 * k); b = Math.round(130 + 100 * k);
+          }} else if (t < 0.7) {{
+            const k = (t - 0.35) / 0.35;
+            r = Math.round(38 + 212 * k); g = Math.round(205 - 35 * k); b = Math.round(230 - 185 * k);
+          }} else {{
+            const k = (t - 0.7) / 0.3;
+            r = Math.round(250 - 10 * k); g = Math.round(170 - 125 * k); b = Math.round(45 + 20 * k);
+          }}
+        }}
+        im.data[4 * i] = r; im.data[4 * i + 1] = g; im.data[4 * i + 2] = b; im.data[4 * i + 3] = 255;
+      }}
+      ctx.putImageData(im, 0, 0);
+    }}
+
+    function drawSunArrows(canvasEl, sunAzList) {{
+      const ctx = canvasEl.getContext("2d");
+      const cx = M - 16, cy = 16, rad = 11;
+      ctx.save();
+      ctx.fillStyle = "rgba(7,11,20,0.78)";
+      ctx.beginPath(); ctx.arc(cx, cy, rad + 2, 0, Math.PI * 2); ctx.fill();
+      sunAzList.forEach((az, i) => {{
+        const a = az * Math.PI / 180.0;
+        const dx = Math.sin(a) * rad, dy = -Math.cos(a) * rad;
+        ctx.strokeStyle = i === 0 ? "#facc15" : "rgba(56,189,248,0.85)";
+        ctx.lineWidth = i === 0 ? 2.0 : 1.3;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + dx, cy + dy); ctx.stroke();
+      }});
+      ctx.restore();
+    }}
+
+    async function ensureSession() {{
+      if (ortSession) return ortSession;
+      if (typeof ort === "undefined") throw new Error("ONNX Runtime Web failed to load.");
+      ort.env.wasm.wasmPaths = new URL(ORT_WASM_PREFIX, window.location.href).href;
+      ort.env.wasm.numThreads = 1;
+      mlStatus.textContent = "Loading solar_unet_v1.onnx (3.96 MB) into browser WASM...";
+      const modelUrl = new URL(ONNX_MODEL_URL, window.location.href).href;
+      ortSession = await ort.InferenceSession.create(modelUrl, {{ executionProviders: ["wasm"] }});
+      return ortSession;
+    }}
+
+    async function runMlInBrowser() {{
+      mlRunBtn.disabled = true;
+      try {{
+        const sess = await ensureSession();
+        const s = DECODED[activeIdx];
+        const K = customPhotoArr ? 1 : parseInt(mlKSlider.value, 10);
+        const baseAz = parseFloat(mlAzSlider.value);
+        const baseEl = parseFloat(mlElSlider.value);
+        const scale = customPhotoArr ? 1.0 : (s.pixelScale * (s.W / M));
+
+        // Build K diverse solar azimuths (e.g., 255°, 75°, 165°, 345° for K=4)
+        const azOffsets = [0, 180, 90, 270];
+        const sunAzList = [];
+        const sunVecs = [];
+        for (let k = 0; k < K; k++) {{
+          const azk = (baseAz + azOffsets[k]) % 360;
+          const elk = Math.max(10, Math.min(50, baseEl + (k % 2 === 0 ? 0 : 6)));
+          sunAzList.push(azk);
+          sunVecs.push(sunVecFromAzEl(azk, elk));
+        }}
+
+        let hPrior, hRef = null, imagesK = [];
+        if (customPhotoArr) {{
+          hPrior = new Float32Array(M * M); // Flat prior for user-uploaded photo
+          imagesK = [customPhotoArr];
+        }} else {{
+          hRef = resampleBilinear(s.hArr, s.H, s.W, M, M);
+          hPrior = resampleBilinear(s.pArr, s.H, s.W, M, M);
+          const aRef = resampleBilinear(s.aArr, s.H, s.W, M, M);
+          const nrmRef = computeNormalsAndSlope(hRef, M, scale);
+          for (let k = 0; k < K; k++) {{
+            imagesK.push(renderLunarLambertJS(nrmRef, aRef, sunVecs[k], M));
+          }}
+        }}
+
+        // Build exact 7-channel input tensor (K, 7, M, M)
+        const nrmP = computeNormalsAndSlope(hPrior, M, scale);
+        const flatAlb = new Float32Array(M * M).fill(0.14);
+        const xData = new Float32Array(K * 7 * M * M);
+        const plane = M * M;
+
+        for (let k = 0; k < K; k++) {{
+          const imgK = imagesK[k];
+          const rPriorK = renderLunarLambertJS(nrmP, flatAlb, sunVecs[k], M);
+          const medI = Math.max(1e-4, medianOf(imgK));
+          const medR = Math.max(1e-4, medianOf(rPriorK));
+          const base = k * 7 * plane;
+          const sv = sunVecs[k];
+          for (let i = 0; i < plane; i++) {{
+            const iRel = Math.max(-1.5, Math.min(2.5, imgK[i] / medI - 1.0));
+            const rRel = Math.max(-1.5, Math.min(2.5, rPriorK[i] / medR - 1.0));
+            const resid = Math.max(-2.5, Math.min(2.5, iRel - rRel));
+            xData[base + 0 * plane + i] = iRel;
+            xData[base + 1 * plane + i] = rRel;
+            xData[base + 2 * plane + i] = resid;
+            xData[base + 3 * plane + i] = sv[0];
+            xData[base + 4 * plane + i] = sv[1];
+            xData[base + 5 * plane + i] = sv[2];
+            xData[base + 6 * plane + i] = nrmP.slope[i];
+          }}
+        }}
+
+        mlStatus.textContent = `Running SolarConditionedUNet (K=${{K}}, 96×96) inside browser WASM...`;
+        await new Promise(r => setTimeout(r, 15));
+        const t0 = performance.now();
+        const tensor = new ort.Tensor("float32", xData, [K, 7, M, M]);
+        const outputs = await sess.run({{ x_in: tensor }});
+        const elapsedMs = performance.now() - t0;
+        const pred = outputs.pred_dz_da_sigma.data; // (1, 3, M, M)
+
+        const dzM = new Float32Array(plane);
+        const hPred = new Float32Array(plane);
+        const aPred = new Float32Array(plane);
+        const sPred = new Float32Array(plane);
+        let dzSq = 0, sigSum = 0, dzMin = 1e9, dzMax = -1e9, sigMin = 1e9, sigMax = -1e9;
+        for (let i = 0; i < plane; i++) {{
+          const dz = pred[0 * plane + i] * scale;
+          const da = pred[1 * plane + i];
+          const sg = pred[2 * plane + i] * scale;
+          dzM[i] = dz;
+          hPred[i] = hPrior[i] + dz;
+          aPred[i] = Math.max(0.03, Math.min(0.45, 0.14 + da));
+          sPred[i] = sg;
+          dzSq += dz * dz; sigSum += sg;
+          if (dz < dzMin) dzMin = dz; if (dz > dzMax) dzMax = dz;
+          if (sg < sigMin) sigMin = sg; if (sg > sigMax) sigMax = sg;
+        }}
+        const dzRms = Math.sqrt(dzSq / plane);
+        const sigMean = sigSum / plane;
+
+        // Paint 4 diagnostic canvases
+        const in0 = imagesK[0];
+        let inMin = 1e9, inMax = -1e9;
+        for (let i = 0; i < plane; i++) {{ if (in0[i] < inMin) inMin = in0[i]; if (in0[i] > inMax) inMax = in0[i]; }}
+        drawHeatmap(canIn, in0, inMin, inMax, "gray");
+        drawSunArrows(canIn, sunAzList);
+        const dzAbs = Math.max(Math.abs(dzMin), Math.abs(dzMax), 0.1);
+        drawHeatmap(canH, dzM, -dzAbs, dzAbs, "diverging");
+        drawHeatmap(canA, aPred, 0.04, 0.24, "gray");
+        drawHeatmap(canS, sPred, sigMin, Math.max(sigMax, sigMin + 0.05), "turbo");
+
+        document.getElementById("mlInTag").textContent = customPhotoArr ? `Upload (${{customPhotoName.slice(0,14)}})` : `K=${{K}} · ${{s.title.split(" · ")[0]}}`;
+        document.getElementById("mlDhTag").textContent = `${{dzMin.toFixed(1)}}..+${{dzMax.toFixed(1)}} m`;
+        document.getElementById("mlAlbTag").textContent = `mean ${{(aPred.reduce((p,v)=>p+v,0)/plane).toFixed(2)}}`;
+        document.getElementById("mlSigTag").textContent = `mean ${{sigMean.toFixed(2)}} m`;
+        document.getElementById("mlKpiMs").textContent = `${{elapsedMs.toFixed(0)}} ms (in-browser WASM)`;
+        document.getElementById("mlKpiRms").textContent = `${{dzRms.toFixed(2)}} m`;
+        document.getElementById("mlKpiSig").textContent = `${{sigMean.toFixed(2)}} m`;
+
+        if (hRef) {{
+          let errPrior = 0, errPred = 0;
+          for (let i = 0; i < plane; i++) {{
+            const dp = hPrior[i] - hRef[i], dm = hPred[i] - hRef[i];
+            errPrior += dp * dp; errPred += dm * dm;
+          }}
+          const rmseP = Math.sqrt(errPrior / plane), rmseM = Math.sqrt(errPred / plane);
+          const pct = ((rmseP - rmseM) / Math.max(rmseP, 1e-6)) * 100.0;
+          document.getElementById("mlKpiAcc").textContent = `RMSE ${{rmseP.toFixed(2)}} m → ${{rmseM.toFixed(2)}} m (${{pct >= 0 ? "-" : "+"}}${{Math.abs(pct).toFixed(1)}}%)`;
+        }} else {{
+          document.getElementById("mlKpiAcc").textContent = `Custom photo (1-pass zero-shot 3D!)`;
+        }}
+
+        lastMlResult = {{
+          hPred, hPrior, aPred, sPred, scale, K,
+          az: baseAz, el: baseEl,
+          sourceTitle: customPhotoArr ? `Uploaded Photo (${{customPhotoName}})` : s.title,
+          latDeg: customPhotoArr ? 0.0 : s.latDeg,
+          lonDeg: customPhotoArr ? 0.0 : s.lonDeg,
+          elapsedMs, dzRms, sigMean,
+        }};
+        mlPush3dBtn.disabled = false;
+        mlStatus.textContent = `✓ Live ONNX inference finished in ${{elapsedMs.toFixed(0)}} ms (K=${{K}} views, zero server!)`;
+      }} catch (err) {{
+        mlStatus.textContent = `Error: ${{err}}`;
+      }} finally {{
+        mlRunBtn.disabled = false;
+      }}
+    }}
+
+    mlKSlider.addEventListener("input", () => {{ document.getElementById("mlKVal").textContent = mlKSlider.value; }});
+    mlAzSlider.addEventListener("input", () => {{ document.getElementById("mlAzVal").textContent = `${{mlAzSlider.value}}°`; }});
+    mlElSlider.addEventListener("input", () => {{ document.getElementById("mlElVal").textContent = `${{mlElSlider.value}}°`; }});
+
+    mlUpload.addEventListener("change", (ev) => {{
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      customPhotoName = file.name;
+      const reader = new FileReader();
+      reader.onload = () => {{
+        const im = new Image();
+        im.onload = () => {{
+          const tmp = document.createElement("canvas"); tmp.width = M; tmp.height = M;
+          const ctx = tmp.getContext("2d");
+          ctx.drawImage(im, 0, 0, M, M);
+          const px = ctx.getImageData(0, 0, M, M).data;
+          const arr = new Float32Array(M * M);
+          for (let i = 0; i < M * M; i++) {{
+            const lum = (0.299 * px[4*i] + 0.587 * px[4*i+1] + 0.114 * px[4*i+2]) / 255.0;
+            arr[i] = 0.05 + 0.18 * lum;
+          }}
+          customPhotoArr = arr;
+          mlClearUploadBtn.style.display = "inline-block";
+          mlStatus.textContent = `Loaded custom photo "${{file.name}}" — click Run Neural Network In Browser!`;
+          runMlInBrowser();
+        }};
+        im.src = reader.result;
+      }};
+      reader.readAsDataURL(file);
+    }});
+
+    mlClearUploadBtn.addEventListener("click", () => {{
+      customPhotoArr = null; customPhotoName = "";
+      mlClearUploadBtn.style.display = "none";
+      mlStatus.textContent = "Switched back to Active Site multi-angle input.";
+    }});
+
+    mlRunBtn.addEventListener("click", runMlInBrowser);
+
+    mlPush3dBtn.addEventListener("click", () => {{
+      if (!lastMlResult) return;
+      const r = lastMlResult;
+      const plane = M * M;
+      let hMin = 1e9, hMax = -1e9, hSum = 0, aMin = 1e9, aMax = -1e9, uMin = 1e9, uMax = -1e9;
+      const nrm = computeNormalsAndSlope(r.hPred, M, r.scale);
+      const hzArr = new Float32Array(plane);
+      for (let i = 0; i < plane; i++) {{
+        const h = r.hPred[i], a = r.aPred[i], u = r.sPred[i];
+        hSum += h;
+        if (h < hMin) hMin = h; if (h > hMax) hMax = h;
+        if (a < aMin) aMin = a; if (a > aMax) aMax = a;
+        if (u < uMin) uMin = u; if (u > uMax) uMax = u;
+        hzArr[i] = Math.atan(nrm.slope[i]) * 180.0 / Math.PI;
+      }}
+      const tArr = new Float32Array(plane).fill(350.0);
+      const dArr = new Float32Array(plane).fill(1.0);
+      const mlSite = {{
+        key: "live_browser_ml",
+        title: `🧠 Live Browser ML · ${{r.sourceTitle.split(" · ")[0]}} (K=${{r.K}})`,
+        badge: `In-Browser ONNX · ${{r.elapsedMs.toFixed(0)}} ms`,
+        body: "moon",
+        category: "global_mv",
+        description: `Predicted 100% live inside your browser in ${{r.elapsedMs.toFixed(0)}} ms by SolarConditionedUNet (1.03M params, K=${{r.K}} Sun views, zero server!). Drag Split Wipe to compare Coarse Prior vs Live Browser ML!`,
+        metricsLine: `In-Browser ONNX WASM · ${{r.elapsedMs.toFixed(0)}} ms · K=${{r.K}} views · Sub-LOLA RMS ${{r.dzRms.toFixed(2)}} m · Mean σ_z ${{r.sigMean.toFixed(2)}} m`,
+        priorLabel: "Coarse LOLA Prior",
+        isPsr: false,
+        latDeg: r.latDeg,
+        lonDeg: r.lonDeg,
+        defaultAz: r.az,
+        defaultEl: r.el,
+        defaultExag: 2.0,
+        landmarks: [],
+        roverMission: {{ start: [r.scale * 16, r.scale * 76], goal: [r.scale * 78, r.scale * 20], max_slope_deg: 15.0 }},
+        H: M, W: M, pixelScale: r.scale,
+        h: {{ min: hMin, max: hMax }}, a: {{ min: aMin, max: aMax }},
+        u: {{ min: uMin, max: uMax }}, hz: {{ min: 0, max: 45 }},
+        p: {{ min: hMin, max: hMax }}, t: {{ min: 340, max: 360 }}, d: {{ min: 0, max: 1 }},
+        hArr: r.hPred, hMean: hSum / plane,
+        aArr: r.aPred, uArr: r.sPred, hzArr, pArr: r.hPrior, tArr, dArr,
+        solarArr: null, solarElDeg: -1,
+      }};
+      let idx = DECODED.findIndex(x => x.key === "live_browser_ml");
+      if (idx >= 0) DECODED[idx] = mlSite;
+      else {{ DECODED.push(mlSite); idx = DECODED.length - 1; }}
+      loadSite(idx);
+      if (!splitEnabled) {{ splitEnabled = true; updateSplitVisuals(); render(); }}
+      document.getElementById("vpWrap").scrollIntoView({{ behavior: "smooth", block: "center" }});
+    }});
   }})();
 }}
 </script>

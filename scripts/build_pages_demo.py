@@ -786,6 +786,10 @@ def main() -> None:
         enable_globe=True,
         globe_texture_url="assets/moon_wac_1024.jpg",
         atlas_manifest_url="atlas/atlas_manifest.json",
+        enable_ml_lab=True,
+        onnx_model_url="models/solar_unet_v1.onnx",
+        ort_js_url="vendor/ort/ort.wasm.min.js",
+        ort_wasm_prefix="vendor/ort/",
     )
     print(f"Built GitHub Pages interactive demo ({len(sites)} sites + 3D Spin-the-Moon Globe) -> {out_html} ({out_html.stat().st_size / 1024:.1f} KB)")
 
