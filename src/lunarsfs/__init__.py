@@ -9,4 +9,4 @@ __all__ = [
     "reconstruct_coordinates",
     "resolve_reconstruction_mode",
 ]
-__version__ = "0.5.0"
+__version__ = "0.6.0"

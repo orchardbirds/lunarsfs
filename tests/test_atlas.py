@@ -71,3 +71,20 @@ def test_atlas_manifest_resume_ranking_and_web_export(tmp_path: Path) -> None:
     p = build_parser()
     a = p.parse_args(["atlas", "build", "--export-web", "--size", "160"])
     assert a.command == "atlas" and a.atlas_action == "build" and a.export_web is True
+    a_deep = p.parse_args(["atlas", "deep", "--grid", "5", "--with-shadowcam", "--export-web"])
+    assert a_deep.atlas_action == "deep" and a_deep.grid == 5 and a_deep.with_shadowcam is True
+
+
+def test_stitch_subtile_arrays_preserves_geometry() -> None:
+    """Verify G×G sub-tile mosaic stitching preserves exact spatial ordering."""
+    import numpy as np
+    from lunarsfs.atlas import stitch_subtile_arrays
+
+    grid = [
+        [np.full((4, 4), r * 3 + c, dtype=np.float32) for c in range(3)]
+        for r in range(3)
+    ]
+    stitched = stitch_subtile_arrays(grid)
+    assert stitched.shape == (12, 12)
+    assert stitched[0, 0] == 0.0 and stitched[0, 11] == 2.0
+    assert stitched[11, 0] == 6.0 and stitched[11, 11] == 8.0

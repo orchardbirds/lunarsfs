@@ -590,7 +590,13 @@ def _run_ode_probe(args: argparse.Namespace) -> None:
 
 def _run_atlas(args: argparse.Namespace) -> None:
     """Phase B: Resumable Artemis III South Pole Atlas CLI (`lunarsfs atlas`)."""
-    from lunarsfs.atlas import ARTEMIS3_REGIONS, export_atlas_for_web, load_or_init_manifest, run_atlas_build
+    from lunarsfs.atlas import (
+        ARTEMIS3_REGIONS,
+        export_atlas_for_web,
+        load_or_init_manifest,
+        run_atlas_build,
+        run_deep_mosaic_atlas,
+    )
 
     if args.atlas_action == "list":
         print(f"Official NASA Artemis III Candidate Landing Regions ({len(ARTEMIS3_REGIONS)}):")
@@ -621,17 +627,34 @@ def _run_atlas(args: argparse.Namespace) -> None:
         return
 
     region_ids = [s.strip() for s in args.regions.split(",") if s.strip()] if args.regions else None
-    run_atlas_build(
-        atlas_dir=atlas_dir,
-        cache_root=Path(args.cache_dir),
-        region_ids=region_ids,
-        size_px=args.size,
-        pixel_scale_m=args.pixel_scale,
-        resume=not args.no_resume,
-        query_ode=not args.no_ode,
-        device=args.device,
-        verbose=True,
-    )
+    if args.atlas_action == "deep":
+        run_deep_mosaic_atlas(
+            atlas_dir=atlas_dir,
+            cache_root=Path(args.cache_dir),
+            region_ids=region_ids,
+            grid=args.grid,
+            subtile_px=args.size,
+            pixel_scale_m=args.pixel_scale,
+            with_shadowcam=args.with_shadowcam,
+            shadowcam_steps=args.shadowcam_steps,
+            shadowcam_ensemble=args.shadowcam_ensemble,
+            resume=not args.no_resume,
+            query_ode=not args.no_ode,
+            device=args.device,
+            verbose=True,
+        )
+    else:
+        run_atlas_build(
+            atlas_dir=atlas_dir,
+            cache_root=Path(args.cache_dir),
+            region_ids=region_ids,
+            size_px=args.size,
+            pixel_scale_m=args.pixel_scale,
+            resume=not args.no_resume,
+            query_ode=not args.no_ode,
+            device=args.device,
+            verbose=True,
+        )
     if args.export_web:
         out_man = export_atlas_for_web(
             atlas_dir=atlas_dir,
@@ -821,14 +844,18 @@ def build_parser() -> argparse.ArgumentParser:
         "atlas",
         help="Phase B: Resumable batch builder for all 13 official NASA Artemis III South Pole regions.",
     )
-    atlas_cmd.add_argument("atlas_action", choices=["build", "status", "list", "export-web"])
+    atlas_cmd.add_argument("atlas_action", choices=["build", "deep", "status", "list", "export-web"])
     atlas_cmd.add_argument("--atlas-dir", type=str, default="outputs/atlas")
     atlas_cmd.add_argument("--cache-dir", type=str, default="data/atlas_cache")
     atlas_cmd.add_argument("--web-dir", type=str, default="docs/atlas")
     atlas_cmd.add_argument("--ranking-fig", type=str, default="docs/assets/artemis3_atlas_ranking.png")
     atlas_cmd.add_argument("--regions", type=str, default=None, help="Comma-separated region_ids (default: all 13).")
-    atlas_cmd.add_argument("--size", type=int, default=160, help="Tile grid size (px).")
+    atlas_cmd.add_argument("--grid", type=int, default=5, help="Deep mode G×G sub-tile mosaic per region (e.g. 3 or 5).")
+    atlas_cmd.add_argument("--size", type=int, default=160, help="Sub-tile grid size (px).")
     atlas_cmd.add_argument("--pixel-scale", type=float, default=10.0, help="Tile pixel scale (m/px).")
+    atlas_cmd.add_argument("--with-shadowcam", action="store_true", help="Refine PSR sub-regions with 2 m/px ShadowCam radiosity.")
+    atlas_cmd.add_argument("--shadowcam-steps", type=int, default=160)
+    atlas_cmd.add_argument("--shadowcam-ensemble", type=int, default=3)
     atlas_cmd.add_argument("--no-resume", action="store_true", help="Re-run even completed tiles.")
     atlas_cmd.add_argument("--no-ode", action="store_true", help="Skip live NASA ODE lookup.")
     atlas_cmd.add_argument("--export-web", action="store_true", help="Export compact docs/atlas/ bundle after build.")

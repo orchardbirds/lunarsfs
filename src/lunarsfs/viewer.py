@@ -664,7 +664,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
         <p>{page_subtitle}</p>
       </div>
       <a class="gh-link" href="https://github.com/orchardbirds/lunarsfs" target="_blank" rel="noopener">GitHub ↗</a>
-      <a class="gh-link" href="https://pypi.org/project/lunarsfs/" target="_blank" rel="noopener">PyPI v0.5.0 ↗</a>
+      <a class="gh-link" href="https://pypi.org/project/lunarsfs/" target="_blank" rel="noopener">PyPI v0.6.0 ↗</a>
       {"" if not enable_ml_lab else '<a class="gh-link" href="#mlLabSection" style="border-color:rgba(192,132,252,0.65);color:#e9d5ff;">🧠 Live ML Lab ↓</a>'}
     </div>
     {site_pills_block}

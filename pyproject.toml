@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lunarsfs"
-version = "0.5.0"
+version = "0.6.0"
 description = "Differentiable lunar photometric stereo, ShadowCam PSR radiosity, and sub-meter 3D reconstruction in PyTorch (MPS / CUDA / CPU)."
 readme = "README.md"
 requires-python = ">=3.10"

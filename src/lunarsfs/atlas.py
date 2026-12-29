@@ -907,3 +907,545 @@ def export_atlas_for_web(
     )
     generate_ranking_report(atlas_path, figure_out=Path(ranking_fig_path))
     return out_man
+
+
+def stitch_subtile_arrays(grid_arrays: list[list[np.ndarray]]) -> np.ndarray:
+    """Stitch a G×G matrix of 2D sub-tile arrays (row 0 = North/top) into one contiguous 2D mosaic."""
+    return np.concatenate([np.concatenate(row, axis=1) for row in grid_arrays], axis=0)
+
+
+def _sp_xy_to_latlon(x_m: float, y_m: float, sp_crs_wkt: str) -> tuple[float, float]:
+    """Convert South Polar Stereographic (x, y) meters back to selenographic (lat, lon_360)."""
+    from rasterio.crs import CRS
+    from rasterio.warp import transform
+
+    moon_geog = (
+        'GEOGCS["Moon",DATUM["D_Moon",SPHEROID["Moon",1737400,0]],'
+        'PRIMEM["Reference_Meridian",0],UNIT["degree",0.0174532925199433]]'
+    )
+    lons, lats = transform(CRS.from_wkt(sp_crs_wkt), moon_geog, [x_m], [y_m])
+    return float(lats[0]), float(lons[0] % 360.0)
+
+
+def analyze_artemis_deep_region(
+    spec: ArtemisRegionSpec,
+    atlas_dir: Path,
+    cache_root: Path,
+    grid: int = 5,
+    subtile_px: int = 160,
+    pixel_scale_m: float = 10.0,
+    with_shadowcam: bool = True,
+    shadowcam_steps: int = 160,
+    shadowcam_ensemble: int = 3,
+    query_ode: bool = True,
+    device: str | torch.device = "auto",
+    verbose: bool = True,
+) -> dict[str, Any]:
+    """Build a G×G stitched kilometer-scale Artemis III mosaic + optional 2 m/px Epistemic ShadowCam PSR."""
+    dev = get_device(device) if isinstance(device, str) else device
+    t0 = time.perf_counter()
+    full_px = grid * subtile_px
+    span_km = (full_px * pixel_scale_m) / 1000.0
+
+    reg_cache = cache_root / f"{spec.region_id}_{grid}x{grid}"
+    reg_out = atlas_dir / spec.region_id
+    sub_cache = reg_out / "subtiles"
+    reg_out.mkdir(parents=True, exist_ok=True)
+    sub_cache.mkdir(parents=True, exist_ok=True)
+
+    # 1. Stream full (G*subtile_px)^2 NASA PGDA 10 m/px LOLA + LPSR + 56 km macro horizon DEM once per region
+    pgda = fetch_pgda_south_pole_region(
+        lat_deg=spec.lat_deg,
+        lon_deg=spec.lon_deg,
+        cache_dir=reg_cache,
+        size_px=full_px,
+        pixel_scale_m=pixel_scale_m,
+        macro_extent_m=max(56000.0, span_km * 1000.0 + 36000.0),
+        macro_size_px=144,
+    )
+    dem_full = pgda["dem_m"]
+    psr_full = pgda["psr_mask"]
+    macro_np = pgda["macro_dem_m"]
+    cx_reg, cy_reg = float(pgda["center_xy_m"][0]), float(pgda["center_xy_m"][1])
+    m_ox, m_oy = float(pgda["macro_origin_xy_m"][0]), float(pgda["macro_origin_xy_m"][1])
+    m_scale = float(pgda["macro_pixel_scale_m"])
+    macro_t = torch.from_numpy(macro_np).to(dev)
+    alb_full = np.where(psr_full, 0.125, 0.145).astype(np.float32)
+
+    # 2. Resumable G×G sub-tile loop: thermal cold traps, Earth DTE & 36-az solar visibility per tile
+    el_rad = math.radians(2.0)
+    svs_solar = torch.tensor(
+        [
+            [math.cos(el_rad) * math.sin(2.0 * math.pi * k / 36.0),
+             math.cos(el_rad) * math.cos(2.0 * math.pi * k / 36.0),
+             math.sin(el_rad)]
+            for k in range(36)
+        ],
+        device=dev,
+        dtype=torch.float32,
+    )
+
+    tmax_grid: list[list[np.ndarray]] = []
+    dte_grid: list[list[np.ndarray]] = []
+    solar_grid: list[list[np.ndarray]] = []
+    half_full_m = 0.5 * full_px * pixel_scale_m
+    sub_span_m = subtile_px * pixel_scale_m
+
+    for gr in range(grid):
+        row_t, row_d, row_s = [], [], []
+        r0, r1 = gr * subtile_px, (gr + 1) * subtile_px
+        # Row 0 is top (+Y = cy_reg + half_full_m)
+        sub_cy = cy_reg + half_full_m - (gr + 0.5) * sub_span_m
+        for gc in range(grid):
+            c0, c1 = gc * subtile_px, (gc + 1) * subtile_px
+            sub_cx = cx_reg - half_full_m + (gc + 0.5) * sub_span_m
+            npz_path = sub_cache / f"r{gr}_c{gc}.npz"
+
+            if npz_path.exists():
+                z = np.load(npz_path)
+                row_t.append(z["tmax"].astype(np.float32))
+                row_d.append(z["dte"].astype(np.float32))
+                row_s.append(z["solar"].astype(np.float32))
+                continue
+
+            sub_dem = dem_full[r0:r1, c0:c1]
+            sub_psr = psr_full[r0:r1, c0:c1]
+            sub_alb = alb_full[r0:r1, c0:c1]
+            sub_lat, sub_lon = _sp_xy_to_latlon(sub_cx, sub_cy, pgda["crs_wkt"])
+
+            h_t = torch.from_numpy(sub_dem).to(dev)
+            a_t = torch.from_numpy(sub_alb).to(dev)
+            with torch.no_grad():
+                vis_day = compute_soft_visibility(
+                    h_t, svs_solar, pixel_scale=pixel_scale_m, max_steps=min(64, subtile_px // 2), softness=60.0
+                )
+                sol_np = (vis_day.mean(dim=0) * 100.0).detach().cpu().numpy().astype(np.float32)
+                sol_np = np.where(sub_psr, 0.0, sol_np)
+
+            th = compute_polar_psr_thermal_map(
+                height=h_t,
+                pixel_scale=pixel_scale_m,
+                macro_dem=macro_t,
+                macro_pixel_scale=m_scale,
+                macro_origin_xy_m=(m_ox, m_oy),
+                center_xy_m=(sub_cx, sub_cy),
+                center_lat_deg=sub_lat,
+                center_lon_deg=sub_lon,
+                albedo=a_t,
+                n_solar_azimuths=24,
+                season="summer",
+                two_bounce_wall=True,
+            )
+            tmax_sub = th.temp_max_k.detach().cpu().numpy().astype(np.float32)
+            dte_sub = (
+                compute_dte_visibility_map(
+                    height=h_t,
+                    pixel_scale=pixel_scale_m,
+                    lat_deg=sub_lat,
+                    lon_deg=sub_lon,
+                    south_polar_stereographic=True,
+                    macro_dem=macro_t,
+                    macro_pixel_scale=m_scale,
+                    macro_origin_xy_m=(m_ox, m_oy),
+                    center_xy_m=(sub_cx, sub_cy),
+                )
+                .detach()
+                .cpu()
+                .numpy()
+                .astype(np.float32)
+            )
+            np.savez_compressed(npz_path, tmax=tmax_sub, dte=dte_sub, solar=sol_np)
+            row_t.append(tmax_sub)
+            row_d.append(dte_sub)
+            row_s.append(sol_np)
+        tmax_grid.append(row_t)
+        dte_grid.append(row_d)
+        solar_grid.append(row_s)
+
+    tmax_full = stitch_subtile_arrays(tmax_grid)
+    dte_full = stitch_subtile_arrays(dte_grid)
+    solar_full = stitch_subtile_arrays(solar_grid)
+
+    # 3. Stitched regional (+2σ) hazard analysis, optimal pad & shortest pad -> ice traverse
+    gy, gx = np.gradient(dem_full, pixel_scale_m)
+    slope_rad = np.arctan(np.sqrt(gx * gx + gy * gy))
+    unc_full = np.clip(0.30 + 1.40 * np.tan(slope_rad), 0.25, 2.20).astype(np.float32)
+    haz = analyze_landing_hazards(
+        dem_full,
+        pixel_scale=pixel_scale_m,
+        uncertainty=unc_full,
+        lander_diameter_m=30.0,
+        min_boulder_height_m=2.0,
+    )
+
+    pad_score = solar_full * 0.55 + (dte_full * 100.0) * 0.45 - haz.ucb_slope_deg * 3.5
+    margin = max(8, full_px // 20)
+    inner = np.zeros_like(psr_full, dtype=bool)
+    inner[margin:-margin, margin:-margin] = True
+    cands = inner & (haz.ucb_slope_deg <= 12.0) & (~psr_full)
+    if not np.any(cands):
+        cands = inner
+    pad_r, pad_c = np.unravel_index(int(np.argmax(np.where(cands, pad_score, -1e9))), pad_score.shape)
+    pad_east_m, pad_south_m = float(pad_c * pixel_scale_m), float(pad_r * pixel_scale_m)
+
+    ice_mask = (tmax_full < 110.0) | psr_full
+    pad_to_ice_m: float | None = None
+    ice_east_m, ice_south_m = float(full_px * pixel_scale_m * 0.7), float(full_px * pixel_scale_m * 0.7)
+    best_psr_lat, best_psr_lon = spec.lat_deg, spec.lon_deg
+    if np.any(ice_mask):
+        ir, ic = np.where(ice_mask)
+        dists = np.hypot(ir - pad_r, ic - pad_c) * pixel_scale_m
+        best_i = int(np.argmin(dists))
+        pad_to_ice_m = float(dists[best_i])
+        ice_east_m = float(ic[best_i] * pixel_scale_m)
+        ice_south_m = float(ir[best_i] * pixel_scale_m)
+        # Find deepest official PSR pixel for ShadowCam 2 m/px radiosity targeting
+        psr_px_r, psr_px_c = (
+            np.unravel_index(int(np.argmin(np.where(psr_full, dem_full, 1e9))), dem_full.shape)
+            if np.any(psr_full)
+            else (int(ir[best_i]), int(ic[best_i]))
+        )
+        psr_x = cx_reg - half_full_m + (psr_px_c + 0.5) * pixel_scale_m
+        psr_y = cy_reg + half_full_m - (psr_px_r + 0.5) * pixel_scale_m
+        best_psr_lat, best_psr_lon = _sp_xy_to_latlon(psr_x, psr_y, pgda["crs_wkt"])
+
+    # 4. Optional 2.0 m/px Real NASA ShadowCam Epistemic 1+2-Bounce PSR Radiosity Refinement
+    sc_summary: dict[str, Any] = {"status": "skipped"}
+    psr_pct = float(psr_full.mean() * 100.0)
+    if with_shadowcam and psr_pct >= 0.5:
+        sc_dir = reg_out / "shadowcam_2m"
+        sc_rep_path = sc_dir / "shadowcam_report.json"
+        if sc_rep_path.exists():
+            sc_summary = json.loads(sc_rep_path.read_text(encoding="utf-8"))
+        else:
+            try:
+                from lunarsfs.data.shadowcam import fetch_polar_shadowcam_stack, load_shadowcam_psr_stack
+                from lunarsfs.shadowcam_psr import solve_real_shadowcam_psr
+
+                sc_dir.mkdir(parents=True, exist_ok=True)
+                sc_cache = cache_root / f"{spec.region_id}_shadowcam_2m"
+                if verbose:
+                    print(
+                        f"  [ShadowCam 2m] Streaming real KPLO ShadowCam COGs for {spec.title} PSR "
+                        f"({best_psr_lat:+.3f}°, {best_psr_lon:.2f}°E, ens={shadowcam_ensemble})..."
+                    )
+                man_sc = fetch_polar_shadowcam_stack(
+                    center_lat=best_psr_lat,
+                    center_lon=best_psr_lon,
+                    cache_dir=sc_cache,
+                    size_px=128,
+                    pixel_scale=2.0,
+                    max_views=6,
+                    site_name=f"{spec.title} PSR (2 m/px ShadowCam)",
+                    verbose=False,
+                )
+                sc_data = load_shadowcam_psr_stack(man_sc, device=dev)
+                sc_res = solve_real_shadowcam_psr(
+                    sc_data,
+                    steps=shadowcam_steps,
+                    ensemble_size=shadowcam_ensemble,
+                    seed=42,
+                    verbose=False,
+                )
+                export_geotiff(sc_res.height_mean, sc_dir / f"{spec.region_id}_psr2m_dem.tif", geo=sc_data.geo, pixel_scale=2.0)
+                export_geotiff(sc_res.height_std, sc_dir / f"{spec.region_id}_psr2m_uncertainty.tif", geo=sc_data.geo, pixel_scale=2.0)
+                export_geotiff(sc_res.albedo_mean, sc_dir / f"{spec.region_id}_psr2m_albedo.tif", geo=sc_data.geo, pixel_scale=2.0)
+                export_glb_mesh(sc_res.height_mean, sc_res.albedo_mean, sc_dir / f"{spec.region_id}_psr2m_3d.glb", pixel_scale=2.0)
+                sc_summary = {
+                    "status": "done",
+                    "psr_lat_deg": round(best_psr_lat, 4),
+                    "psr_lon_deg": round(best_psr_lon, 4),
+                    "pixel_scale_m": 2.0,
+                    "ensemble_size": shadowcam_ensemble,
+                    "lola_only_hf_r": round(float(sc_res.metrics["lola_only_hf_r"]), 3),
+                    "radiosity_3d_hf_r": round(float(sc_res.metrics["radiosity_3d_hf_r"]), 3),
+                    "mean_uncertainty_m": round(float(sc_res.metrics["mean_uncertainty_m"]), 3),
+                    "sub_lola_relief_rms_m": round(float(sc_res.metrics["sub_lola_relief_rms_m"]), 3),
+                }
+                _atomic_write_json(sc_rep_path, sc_summary)
+                if verbose:
+                    print(
+                        f"  [ShadowCam 2m] ✓ {spec.title} PSR | HF r: {sc_summary['lola_only_hf_r']:.3f} → "
+                        f"{sc_summary['radiosity_3d_hf_r']:.3f} | σ_z={sc_summary['mean_uncertainty_m']:.2f} m"
+                    )
+            except Exception as exc:
+                sc_summary = {"status": "unavailable", "reason": str(exc)}
+                _atomic_write_json(sc_rep_path, sc_summary)
+                if verbose:
+                    print(f"  [ShadowCam 2m] — {spec.title}: no overlapping ShadowCam stack ({exc})")
+
+    # 5. Live NASA ODE coverage
+    ode_dict: dict[str, Any] | None = None
+    if query_ode:
+        try:
+            cov = query_ode_lunar_coverage(spec.lat_deg, spec.lon_deg, radius_deg=0.10, max_nac=12, timeout=8)
+            if cov.ok:
+                ode_dict = {
+                    "nac_count": cov.nac_count,
+                    "best_nac_res_m": cov.best_nac_res_m,
+                    "nac_az_spread_deg": cov.nac_az_spread_deg,
+                    "aspdtm_count": cov.aspdtm_count,
+                    "summary": cov.summary_line(),
+                }
+        except Exception:
+            ode_dict = None
+
+    safe_pct = float(haz.summary["safe_landing_area_pct"])
+    ice_pct = float((tmax_full < 110.0).mean() * 100.0)
+    peak_solar = float(solar_full.max())
+    pad_solar = float(solar_full[pad_r, pad_c])
+    peak_dte = float(dte_full.max() * 100.0)
+    pad_dte = float(dte_full[pad_r, pad_c] * 100.0)
+    mean_dte = float(dte_full.mean() * 100.0)
+    t_min_k = float(tmax_full.min())
+    t_mean_k = float(tmax_full.mean())
+    relief_m = float(dem_full.max() - dem_full.min())
+    score = compute_artemis_mission_score(safe_pct, peak_solar, peak_dte, ice_pct, pad_to_ice_m)
+
+    # 6. Export stitched regional GeoTIFFs + compact 160×160 web JSON for the 3D Moon Globe
+    geo = GeoMetadata(
+        crs_wkt=pgda["crs_wkt"],
+        transform=tuple(pgda["transform"]),
+        center_lat=spec.lat_deg,
+        center_lon=spec.lon_deg,
+        site_name=spec.title,
+        dtm_res_label=f"{span_km:.1f} km Stitched {grid}×{grid} NASA PGDA LOLA",
+        has_reference_dtm=True,
+    )
+    export_geotiff(dem_full, reg_out / f"{spec.region_id}_dem.tif", geo=geo, pixel_scale=pixel_scale_m)
+    export_geotiff(unc_full, reg_out / f"{spec.region_id}_uncertainty.tif", geo=geo, pixel_scale=pixel_scale_m)
+    export_geotiff(alb_full, reg_out / f"{spec.region_id}_albedo.tif", geo=geo, pixel_scale=pixel_scale_m)
+    export_geotiff(tmax_full, reg_out / f"{spec.region_id}_tmax_k.tif", geo=geo, pixel_scale=pixel_scale_m)
+    export_geotiff(dte_full, reg_out / f"{spec.region_id}_dte_vis.tif", geo=geo, pixel_scale=pixel_scale_m)
+    export_geotiff(psr_full.astype(np.float32), reg_out / f"{spec.region_id}_lpsr.tif", geo=geo, pixel_scale=pixel_scale_m)
+    export_geotiff(solar_full, reg_out / f"{spec.region_id}_solar_vis_pct.tif", geo=geo, pixel_scale=pixel_scale_m)
+
+    def _rs(arr: np.ndarray, sz: int = 160) -> np.ndarray:
+        t = torch.from_numpy(arr.astype(np.float32))[None, None]
+        return F.interpolate(t, size=(sz, sz), mode="bilinear", align_corners=True)[0, 0].numpy().astype(np.float32)
+
+    dem_160, alb_160, unc_160 = _rs(dem_full, 160), _rs(alb_full, 160), _rs(unc_full, 160)
+    hz_160, tmax_160, dte_160 = _rs(haz.ucb_slope_deg, 160), _rs(tmax_full, 160), _rs(dte_full, 160)
+    prior_160 = (
+        F.avg_pool2d(F.pad(torch.from_numpy(dem_160)[None, None], (4, 4, 4, 4), mode="reflect"), kernel_size=9, stride=1)[0, 0]
+        .numpy()
+        .astype(np.float32)
+    )
+    web_scale = (full_px * pixel_scale_m) / 160.0
+    export_glb_mesh(dem_160, alb_160, reg_out / f"{spec.region_id}_3d.glb", pixel_scale=web_scale, vertical_exaggeration=1.5)
+    save_hazard_dashboard(dem_full, haz, pixel_scale_m, f"Artemis III {span_km:.1f} km — {spec.title}", reg_out / f"{spec.region_id}_hazards.png")
+
+    sc_tag = (
+        f" · 2m ShadowCam HF r {sc_summary['lola_only_hf_r']:.2f}→{sc_summary['radiosity_3d_hf_r']:.2f}"
+        if sc_summary.get("status") == "done"
+        else ""
+    )
+    ode_s = f" · ODE: {ode_dict['summary']}" if ode_dict and ode_dict.get("summary") else ""
+    metrics_line = (
+        f"{span_km:.1f}×{span_km:.1f} km ({grid}×{grid} Stitched) · Score {score:.0f}/100 · Safe {safe_pct:.0f}% · "
+        f"Sun {peak_solar:.0f}% · DTE {peak_dte:.0f}% · Ice {ice_pct:.1f}% ({t_min_k:.0f} K){sc_tag}{ode_s}"
+    )
+    landmarks = [
+        {
+            "name": f"Optimal {span_km:.0f} km Pad ({pad_solar:.0f}% Sun · {pad_dte:.0f}% DTE)",
+            "east_m": round(pad_east_m, 1),
+            "south_m": round(pad_south_m, 1),
+            "detail": (
+                f"Best pad across the entire {span_km:.1f}×{span_km:.1f} km stitched region "
+                f"(+2σ slope {haz.ucb_slope_deg[pad_r, pad_c]:.1f}°, {pad_solar:.0f}% solar, {pad_dte:.0f}% Earth DTE)."
+            ),
+        },
+        {
+            "name": f"Nearest Ice Cold-Trap ({t_min_k:.0f} K min)",
+            "east_m": round(ice_east_m, 1),
+            "south_m": round(ice_south_m, 1),
+            "detail": (
+                f"Nearest <110 K surface water-ice cold trap / NASA LPSR ({pad_to_ice_m:.0f} m from optimal pad)."
+                if pad_to_ice_m is not None
+                else f"No <110 K surface cold trap inside this {span_km:.1f} km region."
+            ),
+        },
+    ]
+    rover_mission = {
+        "start": [round(pad_east_m, 1), round(pad_south_m, 1)],
+        "goal": [round(ice_east_m, 1), round(ice_south_m, 1)],
+        "max_slope_deg": 15.0,
+    }
+    export_interactive_viewer(
+        dem_160,
+        alb_160,
+        reg_out / f"{spec.region_id}_viewer.html",
+        pixel_scale=web_scale,
+        uncertainty=unc_160,
+        hazard_score=hz_160,
+        prior_height=prior_160,
+        temp_max_k=tmax_160,
+        dte_vis=dte_160,
+        title=f"Artemis III {span_km:.1f} km Mosaic — {spec.title}",
+        subtitle=f"({spec.lat_deg:+.2f}°S, {spec.lon_deg:.2f}°E) · {metrics_line}",
+    )
+
+    web_site = encode_site_payload(
+        {
+            "key": spec.region_id,
+            "title": f"Artemis III · {spec.title} ({span_km:.0f} km)",
+            "badge": f"Artemis III {grid}×{grid} Mosaic · {span_km:.1f} km",
+            "body": "moon",
+            "category": "atlas",
+            "prior_label": "Smoothed Regional LOLA",
+            "is_psr": psr_pct > 50.0,
+            "lat_deg": spec.lat_deg,
+            "lon_deg": spec.lon_deg,
+            "description": (
+                f"Full {span_km:.1f} × {span_km:.1f} km ({grid}×{grid} stitched {full_px}×{full_px} @ {pixel_scale_m:.0f} m/px) "
+                f"NASA Artemis III South Pole mosaic ({spec.lat_deg:+.2f}°, {spec.lon_deg:.2f}°E). {spec.geology_note}"
+            ),
+            "metrics_line": metrics_line,
+            "height": dem_160,
+            "albedo": alb_160,
+            "uncertainty": unc_160,
+            "hazard_score": hz_160,
+            "prior_height": prior_160,
+            "temp_max_k": tmax_160,
+            "dte_vis": dte_160,
+            "pixel_scale": web_scale,
+            "default_az": 120.0,
+            "default_el": 8.0,
+            "default_exag": 1.5,
+            "landmarks": landmarks,
+            "rover_mission": rover_mission,
+        }
+    )
+    _atomic_write_json(reg_out / f"{spec.region_id}_web.json", web_site)
+
+    elapsed = time.perf_counter() - t0
+    metrics = {
+        "mission_score": score,
+        "grid": f"{grid}x{grid}",
+        "span_km": round(span_km, 2),
+        "area_km2": round(span_km * span_km, 1),
+        "safe_landing_area_pct": round(safe_pct, 1),
+        "peak_solar_vis_pct": round(peak_solar, 1),
+        "pad_solar_vis_pct": round(pad_solar, 1),
+        "peak_dte_pct": round(peak_dte, 1),
+        "pad_dte_pct": round(pad_dte, 1),
+        "mean_dte_pct": round(mean_dte, 1),
+        "lpsr_pct": round(psr_pct, 2),
+        "ice_cold_trap_pct": round(ice_pct, 2),
+        "temp_max_min_k": round(t_min_k, 1),
+        "temp_max_mean_k": round(t_mean_k, 1),
+        "relief_m": round(relief_m, 1),
+        "pad_to_ice_m": round(pad_to_ice_m, 1) if pad_to_ice_m is not None else None,
+        "shadowcam_2m": sc_summary,
+        "elapsed_sec": round(elapsed, 2),
+        "ode_summary": ode_dict["summary"] if ode_dict else None,
+    }
+    _atomic_write_json(
+        reg_out / "report.json",
+        {
+            "region_id": spec.region_id,
+            "title": spec.title,
+            "lat_deg": spec.lat_deg,
+            "lon_deg": spec.lon_deg,
+            "shortlist_2024": spec.shortlist_2024,
+            "geology_note": spec.geology_note,
+            "grid": grid,
+            "full_px": full_px,
+            "span_km": span_km,
+            "pixel_scale_m": pixel_scale_m,
+            "metrics": metrics,
+            "ode_coverage": ode_dict,
+            "landmarks": landmarks,
+            "rover_mission": rover_mission,
+        },
+    )
+    if verbose:
+        ice_d_s = f"{pad_to_ice_m:.0f} m" if pad_to_ice_m is not None else "n/a"
+        print(
+            f"[DeepAtlas {grid}×{grid}] ✓ {spec.title:<24s} ({span_km:.1f} km) | Score {score:5.1f}/100 | "
+            f"Safe {safe_pct:4.1f}% | Sun {peak_solar:4.0f}% | DTE {peak_dte:4.0f}% | "
+            f"Ice {ice_pct:4.1f}% ({t_min_k:4.0f} K, {ice_d_s}){sc_tag} | {elapsed:.1f}s"
+        )
+    return metrics
+
+
+def run_deep_mosaic_atlas(
+    atlas_dir: str | Path = "outputs/atlas_deep",
+    cache_root: str | Path = "data/atlas_deep_cache",
+    region_ids: list[str] | None = None,
+    grid: int = 5,
+    subtile_px: int = 160,
+    pixel_scale_m: float = 10.0,
+    with_shadowcam: bool = True,
+    shadowcam_steps: int = 160,
+    shadowcam_ensemble: int = 3,
+    resume: bool = True,
+    query_ode: bool = True,
+    device: str = "auto",
+    verbose: bool = True,
+) -> dict[str, Any]:
+    """Run (or resume) the full G×G stitched kilometer-scale + 2 m/px ShadowCam Artemis III overnight sweep."""
+    atlas_path = Path(atlas_dir)
+    cache_path = Path(cache_root)
+    selected = [ARTEMIS3_BY_ID[r] for r in region_ids] if region_ids else list(ARTEMIS3_REGIONS)
+
+    man = load_or_init_manifest(atlas_path, regions=selected, size_px=grid * subtile_px, pixel_scale_m=pixel_scale_m)
+    man["grid"] = grid
+    man["subtile_px"] = subtile_px
+    man["with_shadowcam"] = with_shadowcam
+    man_path = atlas_path / "atlas_manifest.json"
+    selected_set = {r.region_id for r in selected}
+
+    todo = [
+        t for t in man["tiles"]
+        if t["tile_id"] in selected_set and (not resume or t.get("status") != "done")
+    ]
+    if verbose:
+        done_n = sum(1 for t in man["tiles"] if t["tile_id"] in selected_set and t.get("status") == "done")
+        span_km = (grid * subtile_px * pixel_scale_m) / 1000.0
+        print(
+            f"=== LunarSFS Phase-B DEEP Overnight Sweep ({grid}×{grid} Stitched + 2m ShadowCam PSR) ===\n"
+            f"Regions: {len(selected)} ({len(selected)*grid*grid} sub-tiles = {len(selected)*span_km*span_km:.0f} km²) | "
+            f"Done: {done_n} | Remaining: {len(todo)} | Each region: {span_km:.1f}×{span_km:.1f} km @ {pixel_scale_m:.0f} m/px"
+        )
+
+    t_start = time.perf_counter()
+    completed = 0
+    for idx, entry in enumerate(todo, 1):
+        spec = ARTEMIS3_BY_ID[entry["tile_id"]]
+        if verbose:
+            eta_s = ""
+            if completed > 0:
+                avg = (time.perf_counter() - t_start) / completed
+                eta_s = f" | ETA {(len(todo) - idx + 1) * avg / 60.0:.1f} min"
+            print(f"\n[{idx}/{len(todo)}] Deep Mosaic: {spec.title} ({spec.lat_deg:+.2f}°, {spec.lon_deg:.2f}°E){eta_s}...")
+        try:
+            metrics = analyze_artemis_deep_region(
+                spec=spec,
+                atlas_dir=atlas_path,
+                cache_root=cache_path,
+                grid=grid,
+                subtile_px=subtile_px,
+                pixel_scale_m=pixel_scale_m,
+                with_shadowcam=with_shadowcam,
+                shadowcam_steps=shadowcam_steps,
+                shadowcam_ensemble=shadowcam_ensemble,
+                query_ode=query_ode,
+                device=device,
+                verbose=verbose,
+            )
+            entry["status"] = "done"
+            entry["metrics"] = metrics
+            entry["error"] = None
+            entry["updated_utc"] = datetime.now(timezone.utc).isoformat()
+            completed += 1
+        except Exception as exc:
+            entry["status"] = "failed"
+            entry["error"] = str(exc)
+            entry["updated_utc"] = datetime.now(timezone.utc).isoformat()
+            if verbose:
+                print(f"[DeepAtlas] ✗ {spec.title} failed: {exc}")
+        _atomic_write_json(man_path, man)
+
+    generate_ranking_report(atlas_path)
+    return man
