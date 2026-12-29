@@ -148,3 +148,31 @@ def test_ode_helpers_and_cli_subcommand() -> None:
     assert args_ode.command == "ode" and abs(args_ode.lat + 43.31) < 1e-6
     args_rec = p.parse_args(["reconstruct", "--lat", "9.62", "--lon", "339.92", "--mode", "global", "--single-view", "--no-ode"])
     assert args_rec.single_view is True and args_rec.no_ode is True
+
+
+def test_github_pages_viewer_embeds_3d_globe_and_atlas_manifest_loader(tmp_path) -> None:
+    """Verify export_multisite_demo(..., enable_globe=True) emits 3D Moon Globe & atlas hook."""
+    from lunarsfs.viewer import encode_site_payload, export_multisite_demo
+
+    h = np.zeros((32, 32), dtype=np.float32)
+    a = np.full((32, 32), 0.12, dtype=np.float32)
+    site = {
+        "key": "tycho_test",
+        "title": "Tycho Test",
+        "body": "moon",
+        "category": "global_mv",
+        "lat_deg": -43.31,
+        "lon_deg": 348.64,
+        "height": h,
+        "albedo": a,
+        "pixel_scale": 20.0,
+    }
+    enc = encode_site_payload(site)
+    assert enc["body"] == "moon" and enc["category"] == "global_mv" and enc["H"] == 32
+
+    out = export_multisite_demo([site], tmp_path / "index.html", enable_globe=True)
+    html = out.read_text(encoding="utf-8")
+    assert "globeCanvas" in html
+    assert "atlas/atlas_manifest.json" in html
+    assert "assets/moon_wac_1024.jpg" in html
+    assert "gBtnFarside" in html

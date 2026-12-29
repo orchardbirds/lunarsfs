@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "description": "LunarSFS Phase-B Artemis III South Pole Atlas web manifest. Populated via `lunarsfs atlas export-web`.",
+  "tiles": []
+}

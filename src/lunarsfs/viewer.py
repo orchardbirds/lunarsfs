@@ -113,142 +113,138 @@ def export_interactive_viewer(
     )
 
 
+def encode_site_payload(s: dict[str, object]) -> dict[str, object]:
+    """Encode a site dictionary into compact uint16 base64 WebGL2 viewer JSON payload."""
+    scale = float(s["pixel_scale"])
+    h_np = _to_np32(s["height"])
+    a_np = _to_np32(s["albedo"])
+    H, W = h_np.shape
+
+    u_raw = s.get("uncertainty")
+    u_np = _to_np32(u_raw) if u_raw is not None else np.zeros_like(h_np)
+
+    hz_raw = s.get("hazard_score")
+    if hz_raw is not None:
+        hz_np = _to_np32(hz_raw)
+    else:
+        gy, gx = np.gradient(h_np, scale)
+        hz_np = np.degrees(np.arctan(np.sqrt(gx * gx + gy * gy))).astype(np.float32)
+
+    p_raw = s.get("prior_height")
+    if p_raw is not None:
+        p_np = _to_np32(p_raw)
+        if p_np.shape != (H, W):
+            p_np = (
+                F.interpolate(
+                    torch.from_numpy(p_np)[None, None],
+                    size=(H, W),
+                    mode="bilinear",
+                    align_corners=True,
+                )[0, 0]
+                .numpy()
+                .astype(np.float32)
+            )
+        # Align datum offset cleanly so the 3D split-wipe compares shape without a step cliff
+        p_np = p_np + float(np.mean(h_np) - np.mean(p_np))
+    else:
+        p_np = _fallback_prior_height(h_np, scale)
+
+    is_psr = bool(s.get("is_psr", False))
+    t_raw = s.get("temp_max_k")
+    if t_raw is not None:
+        t_np = _to_np32(t_raw)
+        if t_np.shape != (H, W):
+            t_np = (
+                F.interpolate(
+                    torch.from_numpy(t_np)[None, None],
+                    size=(H, W),
+                    mode="bilinear",
+                    align_corners=True,
+                )[0, 0]
+                .numpy()
+                .astype(np.float32)
+            )
+    else:
+        t_np = np.full((H, W), 85.0 if is_psr else 365.0, dtype=np.float32)
+
+    d_raw = s.get("dte_vis")
+    if d_raw is not None:
+        d_np = np.clip(_to_np32(d_raw), 0.0, 1.0)
+        if d_np.shape != (H, W):
+            d_np = (
+                F.interpolate(
+                    torch.from_numpy(d_np)[None, None],
+                    size=(H, W),
+                    mode="bilinear",
+                    align_corners=True,
+                )[0, 0]
+                .numpy()
+                .astype(np.float32)
+            )
+    else:
+        d_np = np.full((H, W), 0.0 if is_psr else 1.0, dtype=np.float32)
+
+    h_b64, h_min, h_max = _encode_uint16_field(h_np)
+    a_b64, a_min, a_max = _encode_uint16_field(a_np)
+    u_b64, u_min, u_max = _encode_uint16_field(u_np)
+    hz_b64, hz_min, hz_max = _encode_uint16_field(hz_np)
+    p_b64, p_min, p_max = _encode_uint16_field(p_np)
+    t_b64, t_min, t_max = _encode_uint16_field(t_np)
+    d_b64, d_min, d_max = _encode_uint16_field(d_np)
+
+    span_w = W * scale
+    span_h = H * scale
+    default_mission = s.get("rover_mission") or {
+        "start": [round(span_w * 0.16, 1), round(span_h * 0.20, 1)],
+        "goal": [round(span_w * 0.84, 1), round(span_h * 0.80, 1)],
+        "max_slope_deg": 15.0,
+    }
+
+    return {
+        "key": str(s["key"]),
+        "title": str(s["title"]),
+        "badge": str(s.get("badge", "NASA LROC NAC")),
+        "body": str(s.get("body", "moon")),
+        "category": str(s.get("category", "nasa_hd")),
+        "description": str(s.get("description", "")),
+        "metricsLine": str(s.get("metrics_line", "")),
+        "priorLabel": str(s.get("prior_label", "NASA LOLA Prior")),
+        "isPsr": is_psr,
+        "latDeg": float(s.get("lat_deg", -89.67 if is_psr else 20.19)),
+        "lonDeg": float(s.get("lon_deg", 129.78 if is_psr else 30.77)),
+        "defaultAz": float(s.get("default_az", 255.0)),
+        "defaultEl": float(s.get("default_el", 18.0)),
+        "defaultExag": float(s.get("default_exag", 1.8)),
+        "landmarks": list(s.get("landmarks", [])),
+        "roverMission": default_mission,
+        "H": int(H),
+        "W": int(W),
+        "pixelScale": scale,
+        "h": {"b64": h_b64, "min": h_min, "max": h_max},
+        "a": {"b64": a_b64, "min": a_min, "max": a_max},
+        "u": {"b64": u_b64, "min": u_min, "max": u_max},
+        "hz": {"b64": hz_b64, "min": hz_min, "max": hz_max},
+        "p": {"b64": p_b64, "min": p_min, "max": p_max},
+        "t": {"b64": t_b64, "min": t_min, "max": t_max},
+        "d": {"b64": d_b64, "min": d_min, "max": d_max},
+    }
+
+
 def export_multisite_demo(
     sites: list[dict[str, object]],
     out_path: str | Path,
     page_title: str = "LunarSFS — Turning Moon Shadows into 3D",
-    page_subtitle: str = "Real NASA ShadowCam & LROC NAC Photometric Stereo · 3D Split-Wipe · Ice Cold-Traps · Artemis Rover Simulator",
+    page_subtitle: str = "Real NASA ShadowCam & LROC NAC Photometric Stereo · 3D Spin-the-Moon Globe · Ice Cold-Traps · Artemis Rover Simulator",
     show_showcase_footer: bool = True,
+    enable_globe: bool = False,
+    globe_texture_url: str = "assets/moon_wac_1024.jpg",
+    atlas_manifest_url: str = "atlas/atlas_manifest.json",
 ) -> Path:
-    """Export a single- or multi-site interactive 3D + 2D WebGL2 lunar mission showcase.
-
-    Each entry in `sites` should contain:
-      - key, title, badge, description, metrics_line
-      - height (2D ndarray/Tensor), albedo (2D), pixel_scale (float)
-      - optional: uncertainty (2D), hazard_score (2D), prior_height (2D LOLA/coarse DEM),
-        temp_max_k (2D peak temperature in K), dte_vis (2D Direct-to-Earth radio visibility [0..1]),
-        is_psr (bool), prior_label (str), default_az (float), default_el (float),
-        default_exag (float), landmarks (list of {name, detail, east_m, south_m}),
-        rover_mission ({start: [east_m, south_m], goal: [east_m, south_m], max_slope_deg?: float})
-    """
+    """Export a single- or multi-site interactive 3D + 2D WebGL2 lunar mission showcase."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    encoded_sites: list[dict[str, object]] = []
-    for s in sites:
-        scale = float(s["pixel_scale"])
-        h_np = _to_np32(s["height"])
-        a_np = _to_np32(s["albedo"])
-        H, W = h_np.shape
-
-        u_raw = s.get("uncertainty")
-        u_np = _to_np32(u_raw) if u_raw is not None else np.zeros_like(h_np)
-
-        hz_raw = s.get("hazard_score")
-        if hz_raw is not None:
-            hz_np = _to_np32(hz_raw)
-        else:
-            gy, gx = np.gradient(h_np, scale)
-            hz_np = np.degrees(np.arctan(np.sqrt(gx * gx + gy * gy))).astype(np.float32)
-
-        p_raw = s.get("prior_height")
-        if p_raw is not None:
-            p_np = _to_np32(p_raw)
-            if p_np.shape != (H, W):
-                p_np = (
-                    F.interpolate(
-                        torch.from_numpy(p_np)[None, None],
-                        size=(H, W),
-                        mode="bilinear",
-                        align_corners=True,
-                    )[0, 0]
-                    .numpy()
-                    .astype(np.float32)
-                )
-            # Align datum offset cleanly so the 3D split-wipe compares shape without a step cliff
-            p_np = p_np + float(np.mean(h_np) - np.mean(p_np))
-        else:
-            p_np = _fallback_prior_height(h_np, scale)
-
-        is_psr = bool(s.get("is_psr", False))
-        t_raw = s.get("temp_max_k")
-        if t_raw is not None:
-            t_np = _to_np32(t_raw)
-            if t_np.shape != (H, W):
-                t_np = (
-                    F.interpolate(
-                        torch.from_numpy(t_np)[None, None],
-                        size=(H, W),
-                        mode="bilinear",
-                        align_corners=True,
-                    )[0, 0]
-                    .numpy()
-                    .astype(np.float32)
-                )
-        else:
-            t_np = np.full((H, W), 85.0 if is_psr else 365.0, dtype=np.float32)
-
-        d_raw = s.get("dte_vis")
-        if d_raw is not None:
-            d_np = np.clip(_to_np32(d_raw), 0.0, 1.0)
-            if d_np.shape != (H, W):
-                d_np = (
-                    F.interpolate(
-                        torch.from_numpy(d_np)[None, None],
-                        size=(H, W),
-                        mode="bilinear",
-                        align_corners=True,
-                    )[0, 0]
-                    .numpy()
-                    .astype(np.float32)
-                )
-        else:
-            d_np = np.full((H, W), 0.0 if is_psr else 1.0, dtype=np.float32)
-
-        h_b64, h_min, h_max = _encode_uint16_field(h_np)
-        a_b64, a_min, a_max = _encode_uint16_field(a_np)
-        u_b64, u_min, u_max = _encode_uint16_field(u_np)
-        hz_b64, hz_min, hz_max = _encode_uint16_field(hz_np)
-        p_b64, p_min, p_max = _encode_uint16_field(p_np)
-        t_b64, t_min, t_max = _encode_uint16_field(t_np)
-        d_b64, d_min, d_max = _encode_uint16_field(d_np)
-
-        span_w = W * scale
-        span_h = H * scale
-        default_mission = s.get("rover_mission") or {
-            "start": [round(span_w * 0.16, 1), round(span_h * 0.20, 1)],
-            "goal": [round(span_w * 0.84, 1), round(span_h * 0.80, 1)],
-            "max_slope_deg": 15.0,
-        }
-
-        encoded_sites.append(
-            {
-                "key": str(s["key"]),
-                "title": str(s["title"]),
-                "badge": str(s.get("badge", "NASA LROC NAC")),
-                "description": str(s.get("description", "")),
-                "metricsLine": str(s.get("metrics_line", "")),
-                "priorLabel": str(s.get("prior_label", "NASA LOLA Prior")),
-                "isPsr": is_psr,
-                "latDeg": float(s.get("lat_deg", -89.67 if is_psr else 20.19)),
-                "lonDeg": float(s.get("lon_deg", 129.78 if is_psr else 30.77)),
-                "defaultAz": float(s.get("default_az", 255.0)),
-                "defaultEl": float(s.get("default_el", 18.0)),
-                "defaultExag": float(s.get("default_exag", 1.8)),
-                "landmarks": list(s.get("landmarks", [])),
-                "roverMission": default_mission,
-                "H": int(H),
-                "W": int(W),
-                "pixelScale": scale,
-                "h": {"b64": h_b64, "min": h_min, "max": h_max},
-                "a": {"b64": a_b64, "min": a_min, "max": a_max},
-                "u": {"b64": u_b64, "min": u_min, "max": u_max},
-                "hz": {"b64": hz_b64, "min": hz_min, "max": hz_max},
-                "p": {"b64": p_b64, "min": p_min, "max": p_max},
-                "t": {"b64": t_b64, "min": t_min, "max": t_max},
-                "d": {"b64": d_b64, "min": d_min, "max": d_max},
-            }
-        )
+    encoded_sites: list[dict[str, object]] = [encode_site_payload(s) for s in sites]
 
     site_pills_block = ""
     if len(encoded_sites) > 1:
@@ -525,6 +521,65 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
     background: var(--panel2); border: 1px solid var(--border); border-radius: 10px;
     padding: 13px 16px; overflow-x: auto; font-size: 12.5px; color: #c9d7ee; margin-top: 16px;
   }}
+  .globe-showcase {{
+    background: linear-gradient(180deg, rgba(16,22,35,0.96), rgba(10,14,22,0.98));
+    border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; margin-bottom: 16px;
+  }}
+  .globe-head {{
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 10px;
+  }}
+  .globe-head h2 {{ margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }}
+  .globe-controls {{ display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }}
+  .g-btn {{
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    padding: 5px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    transition: 0.15s ease;
+  }}
+  .g-btn:hover {{ border-color: var(--accent); color: #fff; }}
+  .g-btn.active {{ background: rgba(88,166,255,0.18); border-color: var(--accent); color: #9ecbff; }}
+  .globe-body {{
+    display: grid; grid-template-columns: minmax(280px, 1.45fr) minmax(260px, 1fr); gap: 14px; align-items: stretch;
+  }}
+  @media (max-width: 860px) {{ .globe-body {{ grid-template-columns: 1fr; }} }}
+  .globe-stage {{
+    position: relative; width: 100%; height: 310px; border-radius: 11px; overflow: hidden;
+    background: radial-gradient(circle at 50% 45%, #11192a 0%, #05080f 75%);
+    border: 1px solid var(--border); cursor: grab;
+  }}
+  .globe-stage:active {{ cursor: grabbing; }}
+  #globeCanvas {{ width: 100%; height: 100%; display: block; }}
+  .globe-pins {{ position: absolute; inset: 0; pointer-events: none; overflow: hidden; }}
+  .g-pin {{
+    position: absolute; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer;
+    display: flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px;
+    font-size: 10.6px; font-weight: 700; white-space: nowrap;
+    background: rgba(11,16,28,0.88); border: 1px solid rgba(88,166,255,0.75); color: #dbeafe;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.55); transition: transform 0.12s ease, border-color 0.12s ease;
+  }}
+  .g-pin:hover {{ transform: translate(-50%, -50%) scale(1.07); border-color: #fff; color: #fff; z-index: 9; }}
+  .g-pin.active {{ background: rgba(88,166,255,0.92); color: #06101f; border-color: #fff; z-index: 10; }}
+  .g-pin .g-dot {{ width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: #38bdf8; }}
+  .g-pin.cat-global_mv {{ border-color: rgba(246,196,83,0.8); }}
+  .g-pin.cat-global_mv .g-dot {{ background: #f6c453; }}
+  .g-pin.cat-atlas {{ border-color: rgba(52,211,153,0.85); }}
+  .g-pin.cat-atlas .g-dot {{ background: #34d399; }}
+  .g-pin.active .g-dot {{ background: #06101f; }}
+  .globe-sidebar {{
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  }}
+  .globe-legend {{ display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }}
+  .globe-legend span {{ display: inline-flex; align-items: center; gap: 5px; }}
+  .globe-legend i {{ width: 8px; height: 8px; border-radius: 50%; display: inline-block; }}
+  .globe-cmd {{
+    background: #070b12; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.2px; color: #7dd3fc;
+    word-break: break-all;
+  }}
+  .mw-row {{ display: flex; gap: 6px; flex-wrap: wrap; }}
+  .globe-showcase.collapsed .globe-body {{ display: none; }}
+  .globe-showcase.collapsed .globe-head {{ margin-bottom: 0; }}
 </style>
 </head>
 <body>
@@ -543,6 +598,47 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
 </header>
 
 <div class="wrap">
+  {"" if not enable_globe else f'''
+  <section class="globe-showcase" id="globeShowcase">
+    <div class="globe-head">
+      <h2>🌐 3D Spin-the-Moon Globe <span style="font-size:11.5px;font-weight:500;color:var(--muted);">Drag 360° · Click any pin to inspect 3D terrain · Click anywhere for CLI coordinate</span></h2>
+      <div class="globe-controls">
+        <button class="g-btn active" id="gBtnNearside">Nearside (0°E)</button>
+        <button class="g-btn" id="gBtnFarside">Farside (180°E)</button>
+        <button class="g-btn" id="gBtnSouthPole">South Pole (-90°S)</button>
+        <button class="g-btn" id="toggleGlobeBtn">Hide Globe ▲</button>
+      </div>
+    </div>
+    <div class="globe-body">
+      <div class="globe-stage" id="globeStage">
+        <canvas id="globeCanvas"></canvas>
+        <div class="globe-pins" id="globePins"></div>
+      </div>
+      <div class="globe-sidebar">
+        <div>
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:4px;">Selected Target / Ray-Sphere Click</div>
+          <div id="globeReadout" style="font-family:ui-monospace,monospace;font-size:12.5px;font-weight:700;color:#e6edf3;">-89.670°S, 129.780°E (South Pole PSR)</div>
+          <div id="globeSubReadout" style="font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.45;">Click any glowing pin on the Moon to jump straight into its 3D WebGL2 terrain, Split-Wipe, Cold-Traps, and Rover Mission Simulator below.</div>
+        </div>
+        <div>
+          <div style="font-size:10.8px;color:var(--muted);margin-bottom:4px;">Reconstruct this exact coordinate locally in ~2 s (Multi-View Whole Moon):</div>
+          <div class="globe-cmd" id="globeCliCmd">lunarsfs reconstruct --lat -89.670 --lon 129.780 --mode auto</div>
+        </div>
+        <div id="multiWorldBar" style="display:none;">
+          <div style="font-size:10.8px;color:var(--muted);margin-bottom:5px;">🪐 Multi-World Planetary Demos (Mercury · Mars):</div>
+          <div class="mw-row" id="multiWorldBtns"></div>
+        </div>
+        <div>
+          <div class="globe-legend">
+            <span><i style="background:#38bdf8"></i>NASA HD / ShadowCam</span>
+            <span><i style="background:#f6c453"></i>Multi-View Global</span>
+            <span><i style="background:#34d399"></i>Artemis Atlas (<span id="atlasCount">0</span>)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  '''}
   <div class="site-banner">
     <div>
       <h2 id="siteTitle"></h2>
@@ -715,7 +811,7 @@ function decodeU16(obj) {{
   return out;
 }}
 
-const DECODED = SITES.map(s => {{
+function decodeSiteObj(s) {{
   const hArr = decodeU16(s.h);
   let sum = 0;
   for (let i = 0; i < hArr.length; i++) sum += hArr[i];
@@ -732,7 +828,12 @@ const DECODED = SITES.map(s => {{
     solarArr: null,
     solarElDeg: -1,
   }};
-}});
+}}
+
+const DECODED = SITES.map(decodeSiteObj);
+const GLOBE_ENABLED = {"true" if enable_globe else "false"};
+const GLOBE_TEXTURE_URL = {json.dumps(globe_texture_url)};
+const ATLAS_MANIFEST_URL = {json.dumps(atlas_manifest_url)};
 
 // --- Lunar Day Solar Illumination % map (16-azimuth horizon ray-marching) ---
 function computeSolarMap(s, elDeg) {{
@@ -2094,6 +2195,7 @@ function loadSite(idx) {{
   uploadAuxTexture(s, Math.min(12.0, s.defaultEl));
   buildLandmarksUI();
   updateLayerLegend();
+  if (typeof window._syncGlobeToSite === "function") window._syncGlobeToSite(idx);
   render();
 }}
 
@@ -2514,6 +2616,391 @@ driveRoverBtn.addEventListener("click", () => {{
 
 updateSplitVisuals();
 loadSite(0);
+
+// --- Interactive 3D Spin-the-Moon Globe + Dynamic Phase-B Atlas Manifest Loader ---
+if (GLOBE_ENABLED) {{
+  (function initMoonGlobe() {{
+    const gCanvas = document.getElementById("globeCanvas");
+    const gStage = document.getElementById("globeStage");
+    const gPins = document.getElementById("globePins");
+    const gReadout = document.getElementById("globeReadout");
+    const gSubReadout = document.getElementById("globeSubReadout");
+    const gCliCmd = document.getElementById("globeCliCmd");
+    const gShowcase = document.getElementById("globeShowcase");
+    const gToggle = document.getElementById("toggleGlobeBtn");
+    const ggl = gCanvas ? gCanvas.getContext("webgl2", {{ antialias: true, alpha: true }}) : null;
+    if (!ggl) return;
+
+    const gVs = `#version 300 es
+precision highp float;
+precision highp int;
+in vec3 a_pos;
+in vec2 a_uv;
+uniform mat4 u_mvp;
+out vec3 v_norm;
+out vec2 v_uv;
+void main() {{
+  v_norm = a_pos;
+  v_uv = a_uv;
+  gl_Position = u_mvp * vec4(a_pos, 1.0);
+}}`;
+    const gFs = `#version 300 es
+precision highp float;
+precision highp int;
+in vec3 v_norm;
+in vec2 v_uv;
+uniform sampler2D u_tex;
+uniform int u_hasTex;
+uniform vec3 u_sunDir;
+uniform vec3 u_eyeDir;
+out vec4 fragColor;
+void main() {{
+  vec3 N = normalize(v_norm);
+  vec3 L = normalize(u_sunDir);
+  vec3 V = normalize(u_eyeDir);
+  float ndl = max(dot(N, L), 0.0);
+  float ndv = max(dot(N, V), 0.05);
+  float ls = (2.0 * ndl) / (ndl + ndv + 0.05);
+  float shade = 0.16 + 0.84 * (0.45 * ndl + 0.55 * ls);
+  vec3 alb = u_hasTex == 1 ? texture(u_tex, v_uv).rgb : vec3(0.55 + 0.12 * sin(v_uv.x * 24.0) * cos(v_uv.y * 18.0));
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  vec3 col = alb * shade + vec3(0.10, 0.24, 0.45) * rim * 0.45;
+  fragColor = vec4(col, 1.0);
+}}`;
+
+    function mkGProg(vs, fs) {{
+      const s1 = ggl.createShader(ggl.VERTEX_SHADER); ggl.shaderSource(s1, vs); ggl.compileShader(s1);
+      if (!ggl.getShaderParameter(s1, ggl.COMPILE_STATUS)) throw new Error(ggl.getShaderInfoLog(s1));
+      const s2 = ggl.createShader(ggl.FRAGMENT_SHADER); ggl.shaderSource(s2, fs); ggl.compileShader(s2);
+      if (!ggl.getShaderParameter(s2, ggl.COMPILE_STATUS)) throw new Error(ggl.getShaderInfoLog(s2));
+      const p = ggl.createProgram(); ggl.attachShader(p, s1); ggl.attachShader(p, s2); ggl.linkProgram(p);
+      if (!ggl.getProgramParameter(p, ggl.LINK_STATUS)) throw new Error(ggl.getProgramInfoLog(p));
+      return p;
+    }}
+    const gProg = mkGProg(gVs, gFs);
+
+    // Build UV sphere: lon180 in [-180, 180] -> u = (lon180 + 180) / 360, lat in [+90, -90] -> v = (90 - lat) / 180
+    // Convention: x = cos(lat)*sin(lon), y = sin(lat), z = cos(lat)*cos(lon) so Nearside (0E) faces +Z!
+    const LAT_S = 48, LON_S = 72;
+    const gVerts = [], gIdxs = [];
+    for (let i = 0; i <= LAT_S; i++) {{
+      const v = i / LAT_S;
+      const lat = (0.5 - v) * Math.PI;
+      const cl = Math.cos(lat), sl = Math.sin(lat);
+      for (let j = 0; j <= LON_S; j++) {{
+        const u = j / LON_S;
+        const lon = (u * 2.0 - 1.0) * Math.PI;
+        gVerts.push(cl * Math.sin(lon), sl, cl * Math.cos(lon), u, v);
+      }}
+    }}
+    for (let i = 0; i < LAT_S; i++) {{
+      for (let j = 0; j < LON_S; j++) {{
+        const a = i * (LON_S + 1) + j, b = a + LON_S + 1;
+        gIdxs.push(a, b, a + 1, a + 1, b, b + 1);
+      }}
+    }}
+    const gVao = ggl.createVertexArray(); ggl.bindVertexArray(gVao);
+    const gVb = ggl.createBuffer(); ggl.bindBuffer(ggl.ARRAY_BUFFER, gVb);
+    ggl.bufferData(ggl.ARRAY_BUFFER, new Float32Array(gVerts), ggl.STATIC_DRAW);
+    const locP = ggl.getAttribLocation(gProg, "a_pos"), locU = ggl.getAttribLocation(gProg, "a_uv");
+    ggl.enableVertexAttribArray(locP); ggl.vertexAttribPointer(locP, 3, ggl.FLOAT, false, 20, 0);
+    ggl.enableVertexAttribArray(locU); ggl.vertexAttribPointer(locU, 2, ggl.FLOAT, false, 20, 12);
+    const gIb = ggl.createBuffer(); ggl.bindBuffer(ggl.ELEMENT_ARRAY_BUFFER, gIb);
+    ggl.bufferData(ggl.ELEMENT_ARRAY_BUFFER, new Uint16Array(gIdxs), ggl.STATIC_DRAW);
+
+    const gTex = ggl.createTexture();
+    let gHasTex = 0;
+    const wacImg = new Image();
+    wacImg.onload = () => {{
+      ggl.bindTexture(ggl.TEXTURE_2D, gTex);
+      ggl.texImage2D(ggl.TEXTURE_2D, 0, ggl.RGBA, ggl.RGBA, ggl.UNSIGNED_BYTE, wacImg);
+      ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_MIN_FILTER, ggl.LINEAR);
+      ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_MAG_FILTER, ggl.LINEAR);
+      ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_WRAP_S, ggl.REPEAT);
+      ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_WRAP_T, ggl.CLAMP_TO_EDGE);
+      gHasTex = 1;
+      renderGlobe();
+    }};
+    wacImg.src = GLOBE_TEXTURE_URL;
+
+    let gYaw = 0.25, gPitch = -0.35; // Start showing Nearside + South Pole nicely
+    let gDist = 2.75;
+    let gLastMVP = null, gEye = [0, 0, 2.75];
+    let gDrag = false, gMoved = false, gLx = 0, gLy = 0;
+    let atlasEntries = [];
+
+    function dot3(a, b) {{ return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }}
+    function norm3(v) {{ const l = Math.hypot(v[0], v[1], v[2]) || 1.0; return [v[0]/l, v[1]/l, v[2]/l]; }}
+    function cross3(a, b) {{ return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }}
+    function mulMat4Vec4(m, v) {{
+      return [
+        m[0]*v[0] + m[4]*v[1] + m[8]*v[2] + m[12]*v[3],
+        m[1]*v[0] + m[5]*v[1] + m[9]*v[2] + m[13]*v[3],
+        m[2]*v[0] + m[6]*v[1] + m[10]*v[2] + m[14]*v[3],
+        m[3]*v[0] + m[7]*v[1] + m[11]*v[2] + m[15]*v[3],
+      ];
+    }}
+    function latLonToXYZ(latDeg, lonDeg) {{
+      const la = latDeg * Math.PI / 180.0, lo = lonDeg * Math.PI / 180.0;
+      return [Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)];
+    }}
+
+    function updateGlobeReadout(latDeg, lonDeg, title, desc, modeHint) {{
+      const lon360 = ((lonDeg % 360) + 360) % 360;
+      const ns = latDeg >= 0 ? `${{latDeg.toFixed(3)}}°N` : `${{Math.abs(latDeg).toFixed(3)}}°S`;
+      const hemi = latDeg <= -80 ? "South Pole PSR" : ((lon360 <= 90 || lon360 >= 270) ? "Nearside" : "Farside");
+      gReadout.textContent = title ? `${{title}} · ${{ns}}, ${{lon360.toFixed(3)}}°E (${{hemi}})` : `${{ns}}, ${{lon360.toFixed(3)}}°E (${{hemi}})`;
+      if (desc) gSubReadout.textContent = desc;
+      const mFlag = modeHint || (latDeg <= -80 ? "auto" : "global");
+      gCliCmd.textContent = `lunarsfs reconstruct --lat ${{latDeg.toFixed(3)}} --lon ${{lon360.toFixed(3)}} --mode ${{mFlag}}`;
+    }}
+
+    function focusGlobe(latDeg, lonDeg) {{
+      const lon360 = ((lonDeg % 360) + 360) % 360;
+      const lon180 = ((lon360 + 180) % 360) - 180;
+      gYaw = lon180 * Math.PI / 180.0;
+      gPitch = Math.max(-1.42, Math.min(1.42, latDeg * Math.PI / 180.0));
+      renderGlobe();
+    }}
+
+    // Build Multi-World jump buttons (Mercury, Mars, Ceres)
+    const mwBar = document.getElementById("multiWorldBar");
+    const mwBtns = document.getElementById("multiWorldBtns");
+    DECODED.forEach((s, i) => {{
+      if (s.body && s.body !== "moon") {{
+        mwBar.style.display = "block";
+        const b = document.createElement("button");
+        b.className = "g-btn";
+        b.textContent = s.title;
+        b.addEventListener("click", () => {{
+          document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === i));
+          loadSite(i);
+        }});
+        mwBtns.appendChild(b);
+      }}
+    }});
+
+    function syncGlobeToSite(idx) {{
+      const s = DECODED[idx];
+      if (!s) return;
+      if (!s.body || s.body === "moon") {{
+        focusGlobe(s.latDeg, s.lonDeg);
+        updateGlobeReadout(s.latDeg, s.lonDeg, s.title, s.metricsLine, s.isPsr ? "shadowcam" : (s.category === "global_mv" ? "global" : "auto"));
+      }} else {{
+        gReadout.textContent = `${{s.title}} (${{s.body.toUpperCase()}})`;
+        gSubReadout.textContent = s.metricsLine;
+        gCliCmd.textContent = `python scripts/run_multiworld_demo.py   # Moon · Mercury · Mars · 1 Ceres`;
+        renderGlobe();
+      }}
+    }}
+    window._syncGlobeToSite = syncGlobeToSite;
+
+    function renderGlobePins() {{
+      if (!gLastMVP) return;
+      const rect = gStage.getBoundingClientRect();
+      gPins.innerHTML = "";
+
+      const allPins = [];
+      DECODED.forEach((s, idx) => {{
+        if (s.body && s.body !== "moon") return;
+        // Avoid duplicating Shackleton 1km / synthetic PSR directly on top of Shackleton PSR
+        if (s.key === "psr" || s.key === "shackleton_1km") return;
+        allPins.push({{
+          label: s.title.split(" · ")[0],
+          lat: s.latDeg,
+          lon: s.lonDeg,
+          cat: s.category || "nasa_hd",
+          active: idx === activeIdx,
+          onClick: () => {{
+            document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === idx));
+            loadSite(idx);
+          }},
+        }});
+      }});
+
+      atlasEntries.forEach((ae) => {{
+        allPins.push({{
+          label: ae.title || ae.tile_id,
+          lat: ae.lat_deg,
+          lon: ae.lon_deg,
+          cat: "atlas",
+          active: DECODED[activeIdx] && DECODED[activeIdx].key === ae.tile_id,
+          onClick: async () => {{
+            let existing = DECODED.findIndex(x => x.key === ae.tile_id);
+            if (existing >= 0) {{ loadSite(existing); return; }}
+            try {{
+              gSubReadout.textContent = `Loading Artemis Atlas tile ${{ae.tile_id}}...`;
+              const resp = await fetch(ae.payload_url);
+              if (!resp.ok) throw new Error(`HTTP ${{resp.status}}`);
+              const raw = await resp.json();
+              const dec = decodeSiteObj(raw);
+              DECODED.push(dec);
+              const newIdx = DECODED.length - 1;
+              const pillsEl = document.getElementById("sitePills");
+              if (pillsEl) {{
+                const b = document.createElement("button");
+                b.className = "site-pill";
+                b.dataset.idx = String(newIdx);
+                b.textContent = dec.title;
+                b.addEventListener("click", () => {{
+                  document.querySelectorAll(".site-pill").forEach(el => el.classList.remove("active"));
+                  b.classList.add("active");
+                  loadSite(newIdx);
+                }});
+                pillsEl.appendChild(b);
+              }}
+              document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === newIdx));
+              loadSite(newIdx);
+            }} catch (e) {{
+              gSubReadout.textContent = `Failed to load atlas tile: ${{e}}`;
+            }}
+          }},
+        }});
+      }});
+
+      const eyeNorm = norm3(gEye);
+      for (const pin of allPins) {{
+        const p = latLonToXYZ(pin.lat, pin.lon);
+        // Backface cull pins on the hidden hemisphere
+        if (dot3(p, eyeNorm) < 0.08) continue;
+        const c = mulMat4Vec4(gLastMVP, [p[0] * 1.01, p[1] * 1.01, p[2] * 1.01, 1.0]);
+        if (c[3] <= 0.01) continue;
+        const sx = (c[0] / c[3] * 0.5 + 0.5) * rect.width;
+        const sy = (0.5 - c[1] / c[3] * 0.5) * rect.height;
+        if (sx < 8 || sx > rect.width - 8 || sy < 8 || sy > rect.height - 8) continue;
+        const el = document.createElement("div");
+        el.className = `g-pin cat-${{pin.cat}}${{pin.active ? " active" : ""}}`;
+        el.style.left = `${{sx.toFixed(1)}}px`;
+        el.style.top = `${{sy.toFixed(1)}}px`;
+        el.innerHTML = `<span class="g-dot"></span><span>${{pin.label}}</span>`;
+        el.addEventListener("click", (ev) => {{ ev.stopPropagation(); pin.onClick(); }});
+        gPins.appendChild(el);
+      }}
+    }}
+
+    function renderGlobe() {{
+      if (gShowcase.classList.contains("collapsed")) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.floor(gStage.clientWidth * dpr));
+      const h = Math.max(1, Math.floor(gStage.clientHeight * dpr));
+      if (gCanvas.width !== w || gCanvas.height !== h) {{ gCanvas.width = w; gCanvas.height = h; }}
+      ggl.viewport(0, 0, w, h);
+      ggl.clearColor(0.0, 0.0, 0.0, 0.0);
+      ggl.clear(ggl.COLOR_BUFFER_BIT | ggl.DEPTH_BUFFER_BIT);
+      ggl.enable(ggl.DEPTH_TEST);
+
+      gEye = [
+        gDist * Math.cos(gPitch) * Math.sin(gYaw),
+        gDist * Math.sin(gPitch),
+        gDist * Math.cos(gPitch) * Math.cos(gYaw),
+      ];
+      const up = Math.abs(gPitch) > 1.48 ? [-Math.sin(gYaw), 0, -Math.cos(gYaw)] : [0, 1, 0];
+      const proj = mat4Persp(40 * Math.PI / 180, w / h, 0.1, 20.0);
+      const view = mat4LookAt(gEye, [0, 0, 0], up);
+      gLastMVP = mat4Mul(proj, view);
+
+      // Sun slightly offset from viewer so relief pops cleanly on every hemisphere
+      const sunYaw = gYaw + 0.55, sunPitch = gPitch + 0.25;
+      const sunDir = [
+        Math.cos(sunPitch) * Math.sin(sunYaw),
+        Math.sin(sunPitch),
+        Math.cos(sunPitch) * Math.cos(sunYaw),
+      ];
+
+      ggl.useProgram(gProg);
+      ggl.uniformMatrix4fv(ggl.getUniformLocation(gProg, "u_mvp"), false, gLastMVP);
+      ggl.uniform1i(ggl.getUniformLocation(gProg, "u_tex"), 0);
+      ggl.uniform1i(ggl.getUniformLocation(gProg, "u_hasTex"), gHasTex);
+      ggl.uniform3fv(ggl.getUniformLocation(gProg, "u_sunDir"), sunDir);
+      ggl.uniform3fv(ggl.getUniformLocation(gProg, "u_eyeDir"), norm3(gEye));
+      ggl.activeTexture(ggl.TEXTURE0);
+      ggl.bindTexture(ggl.TEXTURE_2D, gTex);
+      ggl.bindVertexArray(gVao);
+      ggl.drawElements(ggl.TRIANGLES, gIdxs.length, ggl.UNSIGNED_SHORT, 0);
+      renderGlobePins();
+    }}
+
+    // Ray-sphere intersection for clicking any spot on the 3D Moon
+    function pickGlobePoint(clientX, clientY) {{
+      const rect = gStage.getBoundingClientRect();
+      const ndcX = ((clientX - rect.left) / rect.width) * 2.0 - 1.0;
+      const ndcY = 1.0 - ((clientY - rect.top) / rect.height) * 2.0;
+      const aspect = rect.width / Math.max(rect.height, 1);
+      const tanHalf = Math.tan(20 * Math.PI / 180);
+      const f = norm3([-gEye[0], -gEye[1], -gEye[2]]);
+      const upRef = Math.abs(gPitch) > 1.48 ? [-Math.sin(gYaw), 0, -Math.cos(gYaw)] : [0, 1, 0];
+      const r = norm3(cross3(f, upRef));
+      const u = cross3(r, f);
+      const rd = norm3([
+        f[0] + r[0] * ndcX * aspect * tanHalf + u[0] * ndcY * tanHalf,
+        f[1] + r[1] * ndcX * aspect * tanHalf + u[1] * ndcY * tanHalf,
+        f[2] + r[2] * ndcX * aspect * tanHalf + u[2] * ndcY * tanHalf,
+      ]);
+      const b = dot3(gEye, rd);
+      const c = dot3(gEye, gEye) - 1.0;
+      const disc = b * b - c;
+      if (disc < 0) return null;
+      const t = -b - Math.sqrt(disc);
+      if (t <= 0) return null;
+      const hit = [gEye[0] + rd[0] * t, gEye[1] + rd[1] * t, gEye[2] + rd[2] * t];
+      const lat = Math.asin(Math.max(-1, Math.min(1, hit[1]))) * 180.0 / Math.PI;
+      const lon = ((Math.atan2(hit[0], hit[2]) * 180.0 / Math.PI) + 360.0) % 360.0;
+      return {{ lat, lon }};
+    }}
+
+    gStage.addEventListener("pointerdown", (e) => {{
+      gDrag = true; gMoved = false; gLx = e.clientX; gLy = e.clientY;
+    }});
+    window.addEventListener("pointermove", (e) => {{
+      if (!gDrag) return;
+      const dx = e.clientX - gLx, dy = e.clientY - gLy;
+      if (Math.hypot(dx, dy) > 3) gMoved = true;
+      gLx = e.clientX; gLy = e.clientY;
+      gYaw -= dx * 0.009;
+      gPitch = Math.max(-1.45, Math.min(1.45, gPitch + dy * 0.009));
+      renderGlobe();
+    }});
+    window.addEventListener("pointerup", (e) => {{
+      if (!gDrag) return;
+      gDrag = false;
+      if (!gMoved && e.target === gCanvas) {{
+        const hit = pickGlobePoint(e.clientX, e.clientY);
+        if (hit) {{
+          updateGlobeReadout(
+            hit.lat, hit.lon, null,
+            "Any lunar coordinate can be streamed & reconstructed on demand in ~2 s via Multi-View Global SFS + NASA ODE!",
+            hit.lat <= -80 ? "auto" : "global"
+          );
+        }}
+      }}
+    }});
+
+    document.getElementById("gBtnNearside").addEventListener("click", () => {{ focusGlobe(5, 0); }});
+    document.getElementById("gBtnFarside").addEventListener("click", () => {{ focusGlobe(-10, 180); }});
+    document.getElementById("gBtnSouthPole").addEventListener("click", () => {{ focusGlobe(-86, 130); }});
+    gToggle.addEventListener("click", () => {{
+      const coll = gShowcase.classList.toggle("collapsed");
+      gToggle.textContent = coll ? "Show 3D Globe ▼" : "Hide Globe ▲";
+      if (!coll) renderGlobe();
+    }});
+    window.addEventListener("resize", renderGlobe);
+
+    // Dynamically load Phase-B Artemis III Atlas tiles if present in docs/atlas/atlas_manifest.json
+    fetch(ATLAS_MANIFEST_URL)
+      .then(r => r.ok ? r.json() : null)
+      .then(man => {{
+        if (!man || !Array.isArray(man.tiles)) return;
+        atlasEntries = man.tiles.filter(t => t.status === "done" && t.payload_url);
+        const cntEl = document.getElementById("atlasCount");
+        if (cntEl) cntEl.textContent = String(atlasEntries.length);
+        renderGlobe();
+      }})
+      .catch(() => {{}});
+
+    syncGlobeToSite(0);
+    renderGlobe();
+  }})();
+}}
 </script>
 </body>
 </html>
