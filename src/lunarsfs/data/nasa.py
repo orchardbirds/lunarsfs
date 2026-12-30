@@ -173,10 +173,55 @@ def _moon_equirectangular_wkt(std_parallel_deg: float, central_meridian_deg: flo
     )
 
 
+_PDS_HEADER_CACHE: dict[str, dict[str, float]] = {}
+_LAST_PDS_REQ_TS: float = 0.0
+
+
+def _pds_range_get(
+    url: str,
+    byte_range: str,
+    ctx: ssl.SSLContext,
+    timeout: int = 45,
+    min_interval_sec: float = 1.0,
+    max_attempts: int = 3,
+) -> bytes:
+    """Polite HTTP Range GET with automatic NASA CloudFront 429 / 503 exponential backoff."""
+    global _LAST_PDS_REQ_TS
+    last_exc: Exception | None = None
+    for att in range(1, max_attempts + 1):
+        wait_gap = min_interval_sec - (time.perf_counter() - _LAST_PDS_REQ_TS)
+        if wait_gap > 0:
+            time.sleep(wait_gap)
+        req = urllib.request.Request(
+            url,
+            headers={"Range": f"bytes={byte_range}", "User-Agent": "LunarSFS/0.7"},
+        )
+        try:
+            _LAST_PDS_REQ_TS = time.perf_counter()
+            return urllib.request.urlopen(req, timeout=timeout, context=ctx).read()
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            if exc.code in (429, 502, 503, 504) and att < max_attempts:
+                retry_hdr = exc.headers.get("Retry-After") if exc.headers else None
+                backoff = float(retry_hdr) if (retry_hdr and retry_hdr.isdigit()) else min(30.0, 10.0 * att)
+                time.sleep(backoff)
+                continue
+            raise
+        except Exception as exc:
+            last_exc = exc
+            if att < max_attempts:
+                time.sleep(2.0 * att)
+                continue
+            raise
+    raise RuntimeError(f"PDS Range GET failed for {url}: {last_exc}")
+
+
 def _read_pds3_header(img_url: str, ctx: ssl.SSLContext) -> dict[str, float]:
-    """Read first 8 KB of a PDS3 .IMG to parse exact projection & raster parameters."""
-    req = urllib.request.Request(img_url, headers={"Range": "bytes=0-8191"})
-    hdr = urllib.request.urlopen(req, timeout=25, context=ctx).read().decode("latin1", errors="ignore")
+    """Read first 8 KB of a PDS3 .IMG (cached in-memory) to parse exact projection & raster parameters."""
+    if img_url in _PDS_HEADER_CACHE:
+        return _PDS_HEADER_CACHE[img_url]
+    raw = _pds_range_get(img_url, "0-8191", ctx=ctx, timeout=25)
+    hdr = raw.decode("latin1", errors="ignore")
 
     def _get(key: str, default: float | None = None) -> float:
         m = re.search(rf"{re.escape(key)}\s*=\s*([-+]?[0-9]*\.?[0-9]+)", hdr)
@@ -186,7 +231,7 @@ def _read_pds3_header(img_url: str, ctx: ssl.SSLContext) -> dict[str, float]:
             raise ValueError(f"Missing PDS3 key {key}")
         return float(m.group(1))
 
-    return {
+    parsed = {
         "record_bytes": _get("RECORD_BYTES"),
         "img_rec": _get("^IMAGE"),
         "lines": _get("LINES"),
@@ -197,6 +242,8 @@ def _read_pds3_header(img_url: str, ctx: ssl.SSLContext) -> dict[str, float]:
         "center_lat": _get("CENTER_LATITUDE", 0.0),
         "center_lon": _get("CENTER_LONGITUDE", 180.0),
     }
+    _PDS_HEADER_CACHE[img_url] = parsed
+    return parsed
 
 
 def _fetch_pds3_band1_window(
@@ -244,8 +291,7 @@ def _fetch_pds3_band1_window(
     byte_start = data_start + r0 * row_bytes
     byte_end = data_start + r1 * row_bytes - 1
 
-    req2 = urllib.request.Request(img_url, headers={"Range": f"bytes={byte_start}-{byte_end}"})
-    raw = urllib.request.urlopen(req2, timeout=45, context=ctx).read()
+    raw = _pds_range_get(img_url, f"{byte_start}-{byte_end}", ctx=ctx, timeout=45)
     strip = np.frombuffer(raw, dtype="<f4").reshape(r1 - r0, samples)
     crop = strip[:, c0:c1].copy()
 
@@ -426,6 +472,8 @@ def fetch_lunar_coordinate_stack(
     ctx = _ssl_context()
     os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "EMPTY_DIR"
     os.environ["CPL_VSIL_CURL_ALLOWED_EXTENSIONS"] = ".IMG,.TIF,.img,.tif"
+    os.environ["GDAL_HTTP_VERSION"] = "1.1"
+    os.environ["GDAL_HTTP_TIMEOUT"] = "30"
     os.environ["GDAL_HTTP_MAX_RETRY"] = "3"
 
     label = site_name or f"Lunar Site ({lat:+.4f}°, {lon_360:.4f}°E)"

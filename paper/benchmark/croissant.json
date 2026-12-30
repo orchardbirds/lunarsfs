@@ -1,0 +1,88 @@
+{
+  "@context": {
+    "@language": "en",
+    "@vocab": "https://schema.org/",
+    "cr": "http://mlcommons.org/croissant/",
+    "dct": "http://purl.org/dc/terms/",
+    "sc": "https://schema.org/"
+  },
+  "@type": "sc:Dataset",
+  "name": "LunarSFS-Bench",
+  "description": "Multi-instrument planetary photometric stereo, Permanently Shadowed Region (PSR) 1+2-bounce indirect radiosity, LRO Diviner thermophysics, and calibrated epistemic uncertainty benchmark spanning 100% of NASA's LRO LROC SDPPHO archive paired with 2-5 m/px Stereo DTMs, plus real KPLO ShadowCam South Pole PSR stacks.",
+  "version": "1.0.0",
+  "license": "https://opensource.org/licenses/MIT",
+  "url": "https://github.com/orchardbirds/lunarsfs",
+  "datePublished": "2026-12-30",
+  "cr:conformsTo": "http://mlcommons.org/croissant/1.0",
+  "distribution": [
+    {
+      "@type": "cr:FileObject",
+      "@id": "bench_manifest",
+      "name": "bench_manifest.json",
+      "contentUrl": "bench_manifest.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "cr:FileSet",
+      "@id": "nac_patches",
+      "name": "NAC-SFS compressed NPZ stacks",
+      "includes": "patches/*.npz",
+      "encodingFormat": "application/octet-stream"
+    }
+  ],
+  "recordSet": [
+    {
+      "@type": "cr:RecordSet",
+      "@id": "nac_sfs_samples",
+      "name": "NAC-SFS Multi-Illumination Stacks",
+      "description": "42 geographically disjoint multi-view LROC NAC stacks with aligned NASA Stereo DTMs.",
+      "field": [
+        {
+          "@type": "cr:Field",
+          "name": "sample_id",
+          "dataType": "sc:Text"
+        },
+        {
+          "@type": "cr:Field",
+          "name": "split",
+          "dataType": "sc:Text"
+        },
+        {
+          "@type": "cr:Field",
+          "name": "pixel_scale_m",
+          "dataType": "sc:Float"
+        },
+        {
+          "@type": "cr:Field",
+          "name": "images_train",
+          "dataType": "sc:Float"
+        },
+        {
+          "@type": "cr:Field",
+          "name": "sun_train",
+          "dataType": "sc:Float"
+        },
+        {
+          "@type": "cr:Field",
+          "name": "images_test",
+          "dataType": "sc:Float"
+        },
+        {
+          "@type": "cr:Field",
+          "name": "sun_test",
+          "dataType": "sc:Float"
+        },
+        {
+          "@type": "cr:Field",
+          "name": "dtm_gt",
+          "dataType": "sc:Float"
+        },
+        {
+          "@type": "cr:Field",
+          "name": "prior_lola",
+          "dataType": "sc:Float"
+        }
+      ]
+    }
+  ]
+}

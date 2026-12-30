@@ -1,0 +1,422 @@
+{
+  "benchmark": "LunarSFS-Bench v1.0",
+  "seeds": [
+    42,
+    123,
+    2026
+  ],
+  "n_train": 22,
+  "n_val": 8,
+  "n_test": 12,
+  "test_sites": [
+    "apollo11",
+    "king_crater",
+    "reiner_gamma"
+  ],
+  "total_elapsed_sec": 284.9,
+  "track1_summary": {
+    "1. Coarse Prior (LOLA-scale)": {
+      "height_rmse_m": {
+        "mean": 0.24064167216420174,
+        "std": 0.0
+      },
+      "height_mae_m": {
+        "mean": 0.18833621218800545,
+        "std": 0.0
+      },
+      "normal_mae_deg": {
+        "mean": 1.2763935973246892,
+        "std": 0.0
+      },
+      "hf_corr_r": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "relight_psnr_db": {
+        "mean": 28.367839560703572,
+        "std": 0.0
+      },
+      "runtime_sec": {
+        "mean": 0.0,
+        "std": 0.0
+      }
+    },
+    "2. Frankot-Chellappa PS": {
+      "height_rmse_m": {
+        "mean": 0.40371258184313774,
+        "std": 0.0
+      },
+      "height_mae_m": {
+        "mean": 0.3123035964866479,
+        "std": 0.0
+      },
+      "normal_mae_deg": {
+        "mean": 5.230718329548836,
+        "std": 0.0
+      },
+      "hf_corr_r": {
+        "mean": 0.1840842351155425,
+        "std": 0.0
+      },
+      "relight_psnr_db": {
+        "mean": 16.473578712617634,
+        "std": 0.0
+      },
+      "runtime_sec": {
+        "mean": 0.006542864653359477,
+        "std": 0.0
+      }
+    },
+    "3. Diff. Physics SFS (Lunar-Lambert)": {
+      "height_rmse_m": {
+        "mean": 0.2963856711155839,
+        "std": 3.920558536462677e-06
+      },
+      "height_mae_m": {
+        "mean": 0.21518971646825472,
+        "std": 1.56812303330954e-06
+      },
+      "normal_mae_deg": {
+        "mean": 4.118284430768754,
+        "std": 4.2225824833261225e-05
+      },
+      "hf_corr_r": {
+        "mean": 0.27324660695669284,
+        "std": 1.3983687017262614e-06
+      },
+      "relight_psnr_db": {
+        "mean": 30.023749127622192,
+        "std": 8.133320484223278e-05
+      },
+      "runtime_sec": {
+        "mean": 0.8907238506653812,
+        "std": 0.3380274705999773
+      }
+    },
+    "4. Diff. Physics SFS (Hapke BRDF)": {
+      "height_rmse_m": {
+        "mean": 0.3085492153962453,
+        "std": 6.164754416163682e-06
+      },
+      "height_mae_m": {
+        "mean": 0.22313785180449486,
+        "std": 1.750268531922571e-06
+      },
+      "normal_mae_deg": {
+        "mean": 4.745873345269097,
+        "std": 4.357482445222795e-05
+      },
+      "hf_corr_r": {
+        "mean": 0.25824081970838425,
+        "std": 9.32409981595184e-06
+      },
+      "relight_psnr_db": {
+        "mean": 28.484672751364723,
+        "std": 0.00019374476555206863
+      },
+      "runtime_sec": {
+        "mean": 0.9558001250035076,
+        "std": 0.09532067191999777
+      }
+    },
+    "5. Coordinate INR (BARF MLP)": {
+      "height_rmse_m": {
+        "mean": 0.21610446605417463,
+        "std": 0.002675927461228905
+      },
+      "height_mae_m": {
+        "mean": 0.16723454309006533,
+        "std": 0.0027569581833159942
+      },
+      "normal_mae_deg": {
+        "mean": 2.0037274228201967,
+        "std": 0.244162700888854
+      },
+      "hf_corr_r": {
+        "mean": 0.4576814255089056,
+        "std": 0.016575173474874347
+      },
+      "relight_psnr_db": {
+        "mean": 31.69259436796898,
+        "std": 0.8692380225661904
+      },
+      "runtime_sec": {
+        "mean": 1.534326035801011,
+        "std": 0.014380014172412647
+      }
+    },
+    "6. Supervised ResUNet (DTM GT)": {
+      "height_rmse_m": {
+        "mean": 0.21558903571632174,
+        "std": 0.00603561844968921
+      },
+      "height_mae_m": {
+        "mean": 0.16534949052664968,
+        "std": 0.006018611447753819
+      },
+      "normal_mae_deg": {
+        "mean": 1.3001312613487244,
+        "std": 0.05747973949937919
+      },
+      "hf_corr_r": {
+        "mean": 0.4194743434499995,
+        "std": 0.06965142197460177
+      },
+      "relight_psnr_db": {
+        "mean": 28.764397553663404,
+        "std": 0.8508440168066895
+      },
+      "runtime_sec": {
+        "mean": 0.007157200261847013,
+        "std": 0.002605034929047848
+      }
+    },
+    "7. Attention-PS Transformer (Self-Sup)": {
+      "height_rmse_m": {
+        "mean": 0.23834217132793534,
+        "std": 0.0019491652851556273
+      },
+      "height_mae_m": {
+        "mean": 0.18669988897939524,
+        "std": 0.0023575615931828373
+      },
+      "normal_mae_deg": {
+        "mean": 1.3535863392882874,
+        "std": 0.043280498046759715
+      },
+      "hf_corr_r": {
+        "mean": 0.1158289546187972,
+        "std": 0.06169898314002907
+      },
+      "relight_psnr_db": {
+        "mean": 36.69393641891424,
+        "std": 1.001957121990783
+      },
+      "runtime_sec": {
+        "mean": 0.005141741874265589,
+        "std": 0.0003320898246934688
+      }
+    },
+    "8. SolarConditionedUNet (Self-Sup, 0-GT)": {
+      "height_rmse_m": {
+        "mean": 0.23301761556002829,
+        "std": 0.001709630773446207
+      },
+      "height_mae_m": {
+        "mean": 0.18287089177303842,
+        "std": 0.0012638725786385519
+      },
+      "normal_mae_deg": {
+        "mean": 1.4555401073561773,
+        "std": 0.03330881175317514
+      },
+      "hf_corr_r": {
+        "mean": 0.19880346141062863,
+        "std": 0.011415413422171545
+      },
+      "relight_psnr_db": {
+        "mean": 37.55759370102893,
+        "std": 1.897652183452021
+      },
+      "runtime_sec": {
+        "mean": 0.004175498910222409,
+        "std": 0.0008704039334292386
+      }
+    },
+    "9. LunarSFS-Hybrid (Self-Sup + 45-step BARF-INR)": {
+      "height_rmse_m": {
+        "mean": 0.22153166308999062,
+        "std": 0.0019279945083656947
+      },
+      "height_mae_m": {
+        "mean": 0.17245912841624686,
+        "std": 0.002115175398443873
+      },
+      "normal_mae_deg": {
+        "mean": 1.5807339333825643,
+        "std": 0.038365939954175685
+      },
+      "hf_corr_r": {
+        "mean": 0.373015847928655,
+        "std": 0.0537915410518612
+      },
+      "relight_psnr_db": {
+        "mean": 35.92452427108429,
+        "std": 0.40679411980678476
+      },
+      "runtime_sec": {
+        "mean": 0.48319851272066855,
+        "std": 0.02954424522277028
+      }
+    }
+  },
+  "track1_per_site_hybrid": {
+    "apollo11": {
+      "height_rmse_m": 0.19398432597517967,
+      "normal_mae_deg": 2.0671124855677285,
+      "hf_corr_r": 0.21985358153813336,
+      "relight_psnr_db": 38.37757375836136
+    },
+    "king_crater": {
+      "height_rmse_m": 0.23579589277505875,
+      "normal_mae_deg": 1.5745220879713695,
+      "hf_corr_r": 0.5242738794881828,
+      "relight_psnr_db": 37.51246888895549
+    },
+    "reiner_gamma": {
+      "height_rmse_m": 0.23481477051973343,
+      "normal_mae_deg": 1.1005672266085942,
+      "hf_corr_r": 0.3749200827596489,
+      "relight_psnr_db": 31.88353016593602
+    }
+  },
+  "k_view_scaling_rmse_m": {
+    "Supervised ResUNet": {
+      "1": 0.22233783536487156,
+      "2": 0.2184769320819113,
+      "4": 0.21646733085314432,
+      "6": 0.21558903571632174
+    },
+    "Attention-PS Transformer": {
+      "1": 0.23901938191718525,
+      "2": 0.24361827265885141,
+      "4": 0.2395067773759365,
+      "6": 0.23834217132793534
+    },
+    "SolarConditionedUNet (Self-Sup)": {
+      "1": 0.2378669786784384,
+      "2": 0.24947796472244793,
+      "4": 0.23630863221155274,
+      "6": 0.23301761556002829
+    }
+  },
+  "physics_ablations": {
+    "Lambertian + Self-Align": {
+      "height_rmse_m": 0.27905624732375145,
+      "normal_mae_deg": 3.9046625097592673,
+      "hf_corr_r": 0.29344013594852697,
+      "relight_psnr_db": 28.99571934503322
+    },
+    "Lunar-Lambert (No Align)": {
+      "height_rmse_m": 0.26677481457591057,
+      "normal_mae_deg": 3.70834889014562,
+      "hf_corr_r": 0.2633953746210552,
+      "relight_psnr_db": 34.529068176968146
+    },
+    "Lunar-Lambert + Self-Align": {
+      "height_rmse_m": 0.29638640210032463,
+      "normal_mae_deg": 4.118276476860046,
+      "hf_corr_r": 0.27324662269301875,
+      "relight_psnr_db": 30.023592536876567
+    },
+    "Hapke BRDF (No Align)": {
+      "height_rmse_m": 0.2855119469265143,
+      "normal_mae_deg": 4.471613506476085,
+      "hf_corr_r": 0.28992872795001295,
+      "relight_psnr_db": 33.120875434219975
+    },
+    "Hapke BRDF + Self-Align": {
+      "height_rmse_m": 0.30854853490988415,
+      "normal_mae_deg": 4.74588805437088,
+      "hf_corr_r": 0.2582372850352917,
+      "relight_psnr_db": 28.48457488698639
+    }
+  },
+  "track2_psr_uq": {
+    "n_craters": 8,
+    "n_improved": 6,
+    "n_degraded": 2,
+    "mean_lola_hf_r": 0.22140360229784137,
+    "mean_radiosity_hf_r": 0.40545344745686085,
+    "spearman_sigma_vs_delta_hf_r": -0.9285714285714286,
+    "auroc_sigma_failure_detection": 1.0,
+    "records": [
+      {
+        "crater": "Shackleton Floor",
+        "source": "core_psr_benchmark",
+        "lola_hf_r": 0.5872288183827309,
+        "radiosity_hf_r": 0.7916275796548871,
+        "delta_hf_r": 0.20439876127215617,
+        "mean_sigma_z_m": 0.36534029245376587,
+        "sub_lola_rms_m": 0.6038156747817993
+      },
+      {
+        "crater": "Amundsen Rim PSR",
+        "source": "artemis3_deep_atlas",
+        "lat_deg": -84.5202,
+        "lon_deg": 82.489,
+        "lola_hf_r": 0.335,
+        "radiosity_hf_r": 0.241,
+        "delta_hf_r": -0.09400000000000003,
+        "mean_sigma_z_m": 0.789,
+        "sub_lola_rms_m": 1.075
+      },
+      {
+        "crater": "Connecting Ridge PSR",
+        "source": "artemis3_deep_atlas",
+        "lat_deg": -89.4652,
+        "lon_deg": 237.0889,
+        "lola_hf_r": 0.339,
+        "radiosity_hf_r": 0.384,
+        "delta_hf_r": 0.044999999999999984,
+        "mean_sigma_z_m": 0.439,
+        "sub_lola_rms_m": 0.757
+      },
+      {
+        "crater": "De Gerlache Kocher PSR",
+        "source": "artemis3_deep_atlas",
+        "lat_deg": -86.0475,
+        "lon_deg": 243.5142,
+        "lola_hf_r": 0.054,
+        "radiosity_hf_r": 0.095,
+        "delta_hf_r": 0.041,
+        "mean_sigma_z_m": 0.473,
+        "sub_lola_rms_m": 0.456
+      },
+      {
+        "crater": "De Gerlache Rim 1 PSR",
+        "source": "artemis3_deep_atlas",
+        "lat_deg": -88.4001,
+        "lon_deg": 268.6828,
+        "lola_hf_r": -0.067,
+        "radiosity_hf_r": -0.126,
+        "delta_hf_r": -0.059,
+        "mean_sigma_z_m": 0.739,
+        "sub_lola_rms_m": 1.225
+      },
+      {
+        "crater": "Haworth PSR",
+        "source": "artemis3_deep_atlas",
+        "lat_deg": -87.0341,
+        "lon_deg": 355.454,
+        "lola_hf_r": 0.218,
+        "radiosity_hf_r": 0.71,
+        "delta_hf_r": 0.492,
+        "mean_sigma_z_m": 0.381,
+        "sub_lola_rms_m": 0.447
+      },
+      {
+        "crater": "Nobile Rim 1 PSR",
+        "source": "artemis3_deep_atlas",
+        "lat_deg": -85.1885,
+        "lon_deg": 34.1822,
+        "lola_hf_r": 0.08,
+        "radiosity_hf_r": 0.324,
+        "delta_hf_r": 0.244,
+        "mean_sigma_z_m": 0.419,
+        "sub_lola_rms_m": 0.507
+      },
+      {
+        "crater": "Nobile Rim 2 PSR",
+        "source": "artemis3_deep_atlas",
+        "lat_deg": -84.7385,
+        "lon_deg": 61.3149,
+        "lola_hf_r": 0.225,
+        "radiosity_hf_r": 0.824,
+        "delta_hf_r": 0.599,
+        "mean_sigma_z_m": 0.235,
+        "sub_lola_rms_m": 0.267
+      }
+    ]
+  }
+}
