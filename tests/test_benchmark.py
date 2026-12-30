@@ -106,3 +106,54 @@ def test_pytorch_dataset_croissant_and_all_six_baseline_families(tmp_path: Path)
     hh, ah, dth = solve_hybrid_neural_physics(ss_m, te_sample, refine_steps=8, seed=42)
     mh = evaluate_reconstruction(hh, ah, te_sample, dth)
     assert hh.shape == (32, 32) and np.isfinite(mh["height_rmse_m"])
+
+
+def test_mars_hirise_dataset_and_macro_sun_estimator(tmp_path: Path) -> None:
+    """Verify MarsHiRISEBenchDataset loader & macro-slope Sun estimator without network."""
+    from lunarsfs.benchmark.hirise import (
+        MARS_HIRISE_SITES,
+        MarsHiRISEBenchDataset,
+        _estimate_macro_sun_vector,
+    )
+
+    assert len(MARS_HIRISE_SITES) >= 2
+    sc = generate_synthetic_lunar_scene(size=48, seed=7, device="cpu")
+    sv_est = _estimate_macro_sun_vector(
+        sc.height_lola.numpy(), sc.train_images[0].numpy(), pixel_scale=float(sc.pixel_scale)
+    )
+    assert sv_est.shape == (3,)
+    assert abs(float(np.linalg.norm(sv_est)) - 1.0) < 1e-4
+    assert sv_est[2] > 0.3
+
+    (tmp_path / "patches").mkdir(parents=True)
+    np.savez_compressed(
+        tmp_path / "patches" / "mars_test_p0.npz",
+        images_train=sc.train_images[:1].numpy().astype(np.float32),
+        sun_train=sv_est[None, :],
+        images_test=sc.train_images[:1].numpy().astype(np.float32),
+        sun_test=sv_est[None, :],
+        dtm_gt=sc.height_gt.numpy().astype(np.float32),
+        prior_lola=sc.height_lola.numpy().astype(np.float32),
+        pixel_scale=np.float32(1.0),
+    )
+    (tmp_path / "hirise_manifest.json").write_text(
+        json.dumps(
+            {
+                "benchmark_name": "Test HiRISE",
+                "total_samples": 1,
+                "samples": [
+                    {
+                        "sample_id": "mars_test_p0",
+                        "site_key": "mars_jezero_perseverance",
+                        "title": "Jezero Test",
+                        "npz_rel": "patches/mars_test_p0.npz",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    ds = MarsHiRISEBenchDataset(tmp_path)
+    assert len(ds) == 1
+    item = ds[0]
+    assert item["planet"] == "mars" and item["dtm_gt"].shape == (48, 48)

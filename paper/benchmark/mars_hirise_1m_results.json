@@ -1,0 +1,66 @@
+{
+  "benchmark": "LunarSFS-Bench Mars HiRISE 1.0 m/px Cross-Planet Zero-Shot Track",
+  "n_samples": 8,
+  "sites": [
+    "Jezero Crater (Perseverance)",
+    "Gale Crater (Curiosity)"
+  ],
+  "summary": {
+    "1. Coarse Prior (MOLA-scale)": {
+      "height_rmse_m": 0.676227655261755,
+      "height_mae_m": 0.49057236686348915,
+      "normal_mae_deg": 3.9510156214237213,
+      "hf_corr_r": 0.0,
+      "relight_psnr_db": 17.476851298472862,
+      "runtime_sec": 0.0
+    },
+    "2. Frankot-Chellappa PS (K=1)": {
+      "height_rmse_m": 0.676227655261755,
+      "height_mae_m": 0.49057236686348915,
+      "normal_mae_deg": 3.9510156214237213,
+      "hf_corr_r": 0.0,
+      "relight_psnr_db": 39.93095869718475,
+      "runtime_sec": 0.00278139061992988
+    },
+    "3. Diff. Physics SFS (Lunar-Lambert, K=1)": {
+      "height_rmse_m": 0.5928098484873772,
+      "height_mae_m": 0.4217530507594347,
+      "normal_mae_deg": 5.612764269113541,
+      "hf_corr_r": 0.49608979684008897,
+      "relight_psnr_db": 32.54998904578429,
+      "runtime_sec": 0.5636161041475134
+    },
+    "4. Coordinate INR (BARF MLP, K=1)": {
+      "height_rmse_m": 0.5996101927012205,
+      "height_mae_m": 0.4261328727006912,
+      "normal_mae_deg": 4.774070382118225,
+      "hf_corr_r": 0.5047068479010602,
+      "relight_psnr_db": 30.62887197485489,
+      "runtime_sec": 3.7841619321261533
+    },
+    "5. Legacy Neural Prior v1 (Synth+Moon, K=1)": {
+      "height_rmse_m": 0.6653085816651583,
+      "height_mae_m": 0.48838851414620876,
+      "normal_mae_deg": 4.795630067586899,
+      "hf_corr_r": 0.1747143385432823,
+      "relight_psnr_db": 31.026338091053226,
+      "runtime_sec": 0.04689267187495716
+    },
+    "6. Multi-World Foundation v2 (0-GT, K=1)": {
+      "height_rmse_m": 0.6765486542135477,
+      "height_mae_m": 0.4925611047074199,
+      "normal_mae_deg": 3.9597511291503906,
+      "hf_corr_r": 0.06142489860182325,
+      "relight_psnr_db": 36.64778706355701,
+      "runtime_sec": 0.04216549995180685
+    },
+    "7. LunarSFS-Hybrid (MW-v2 + 45-step INR, K=1)": {
+      "height_rmse_m": 0.6222817841917276,
+      "height_mae_m": 0.44745809864252806,
+      "normal_mae_deg": 4.033606082201004,
+      "hf_corr_r": 0.5182339148333561,
+      "relight_psnr_db": 27.246545454020644,
+      "runtime_sec": 1.5504052760079503
+    }
+  }
+}

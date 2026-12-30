@@ -3,7 +3,7 @@
 **Turning Moon shadows into 3D.**
 
 [![PyPI](https://img.shields.io/pypi/v/lunarsfs?color=blue&label=PyPI)](https://pypi.org/project/lunarsfs/)
-[![CI](https://img.shields.io/badge/tests-40%20passing-brightgreen)](#testing)
+[![CI](https://img.shields.io/badge/tests-43%20passing-brightgreen)](#testing)
 [![Live 3D Demo](https://img.shields.io/badge/Live%203D%20Demo-18%20Worlds%20%2B%20ML%20Lab-58a6ff)](https://orchardbirds.github.io/lunarsfs/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/orchardbirds/lunarsfs/blob/main/notebooks/quickstart.ipynb)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
@@ -69,8 +69,14 @@ Beyond literature bounds, `lunarsfs.data.diviner` validates our radiative-equili
 - **Mercury — Virtual Whole Mercury (`NASA MESSENGER 665 m/px Global DEM + MDIS Multi-View`)**: Caloris Basin Rim (`1.81 s`, `34.03 dB`, `608.5 K`).
 - **Mars — Virtual Whole Mars (`NASA MGS MOLA MEGDR O(1) Range + THEMIS IR + Viking MDIM 2.1 + ODE HiRISE/CTX`)**: Jezero Crater Perseverance (`1.23 s`, `Δaz 179°`, `26.54 dB`, `300.9 K`, `12+ HiRISE · 12+ CTX`).
 
-#### Live In-Browser Neural Prior (`🧠 ML Lab` — Client-Side ONNX Runtime Web)
-Our `1.03M`-parameter self-supervised `SolarConditionedUNet` is exported to [`docs/models/solar_unet_v1.onnx`](docs/models/solar_unet_v1.onnx) (`3.96 MB`, `< 1 µm` parity vs. PyTorch) and runs **100% locally in your browser via WebAssembly** (`~89 ms` for `K=1` single-image, `~146 ms` for `K=4` multi-view on real Apollo 11 `0.40 m/px` imagery—resolving the `+1.6 m` *Eagle* LM & craters and pushing the live ML heightfield straight into the 3D WebGL2 Orbit Viewer).
+#### Live In-Browser Multi-World Foundation Prior (`🧠 ML Lab` — Client-Side ONNX Runtime Web)
+Our `1.03M`-parameter self-supervised **Multi-World Planetary Foundation v2** (`SolarConditionedUNet`, trained 100% self-supervised with zero ground-truth DEMs across 7 Solar System worlds: Moon, Mars, Mercury, 1 Ceres, 4 Vesta, Phobos, Charon) is exported to [`docs/models/solar_unet_v1.onnx`](docs/models/solar_unet_v1.onnx) (`3.96 MB`, `0.48 µm` parity vs. PyTorch) and runs **100% locally in your browser via WebAssembly** (`~15–89 ms` for `K=1` single-image, `~24–146 ms` for `K=4` multi-view). Compared to our legacy synthetic-augmented `v1` checkpoint, Multi-World Foundation `v2` slashes zero-shot RMSE by **`-79.4%`** on Mercury, **`-41.3%`** on 100%-unseen Enceladus, and **`-31.2%`** on Mars while boosting unseen Moon NAC micro-topography correlation by **`21×`**.
+
+#### `LunarSFS-Bench v1.0` & NeurIPS Preprint ([`paper/neurips_lunarsfs_bench.pdf`](paper/neurips_lunarsfs_bench.pdf))
+Standardized, strictly site-disjoint, **MLCommons Croissant 1.0**–packaged real orbital photometric stereo benchmark (`lunarsfs.benchmark.LunarSFSBenchDataset` & `MarsHiRISEBenchDataset`):
+- **Track 1 (42 Real NASA LROC `SDPPHO+NAC_DTM` Stacks across 11 Sites, 3 Seeds):** Zero-GT **`LunarSFS-Hybrid`** achieves **`0.222 ± 0.002 m` RMSE** (matching Supervised ResUNet `0.216 m` without labels, **`+7.16 dB`** higher novel-sun relighting `35.92 dB`, and **`3.2×`** faster than BARF-INR).
+- **Track 2 (8 Real KPLO ShadowCam South Pole PSR Craters):** Epistemic Physics-Perturbed $\sigma_z$ catches degraded PSR reconstructions with **`Spearman ρ = -0.929`** and **`AUROC = 1.000`** using zero labels.
+- **Track 3 (Multi-World Transfer + Real `1.0 m/px` NASA Mars HiRISE Stereo):** Zero-shot single-image (`K=1`) `LunarSFS-Hybrid` achieves **`HF r = 0.518`** (`RMSE 0.676 → 0.622 m`) across 8 real `1.0 m/px` Mars HiRISE stereo patches at Perseverance's Jezero Crater & Curiosity's Gale Crater.
 
 #### Multi-World Planetary Physics (Moon · Mercury · Mars · 1 Ceres)
 `lunarsfs.physics.planets` generalizes the differentiable BRDF, radiosity, and thermal solvers across the solar system—modeling **Mercury's `517.6 K` polar thermal cliff** (`86.6–604.2 K`, `13.8%` cold traps), **Mars `0.25 m/px` HiRISE Hapke SFS** (`-70.9%` RMSE), and **1 Ceres Occator Crater** bright-spot albedo/topography disentanglement:
