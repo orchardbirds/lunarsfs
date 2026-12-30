@@ -735,9 +735,10 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
       {"" if not enable_ml_lab else '<button class="main-tab ml-tab" data-ws="ml" id="tabBtnMl">🧠 Live ML Lab</button>'}
     </nav>
     <div class="header-links">
+      <button class="gh-link" id="shareViewBtn" style="cursor:pointer;border-color:rgba(56,189,248,0.5);color:#bae6fd;" title="Copy a direct link to this exact planet, coordinate, lighting, and layer">🔗 Share</button>
       <a class="gh-link" href="https://github.com/orchardbirds/lunarsfs/blob/main/paper/neurips_lunarsfs_bench.pdf" target="_blank" rel="noopener">Paper ↗</a>
       <a class="gh-link" href="https://github.com/orchardbirds/lunarsfs" target="_blank" rel="noopener">GitHub ↗</a>
-      <a class="gh-link" href="https://pypi.org/project/lunarsfs/" target="_blank" rel="noopener">v0.8.0 ↗</a>
+      <a class="gh-link" href="https://pypi.org/project/lunarsfs/" target="_blank" rel="noopener">v0.8.1 ↗</a>
     </div>
   </div>
 </header>
@@ -3861,6 +3862,24 @@ void main() {{
       .catch(() => {{}});
 
     window._renderGlobe = renderGlobe;
+    window._openPinnedFromUrl = async function(pkey, latDeg, lonDeg) {{
+      const p = PLANET_CFG[pkey] ? pkey : "moon";
+      setGlobePlanet(p, false);
+      ensurePlanetTexture(p);
+      // Wait up to 3.5s for planet texture to finish loading before cropping
+      for (let t = 0; t < 35 && !gImgMap[p]; t++) await new Promise(r => setTimeout(r, 100));
+      const ns = latDeg >= 0 ? `${{latDeg.toFixed(1)}}°N` : `${{Math.abs(latDeg).toFixed(1)}}°S`;
+      const ew = `${{lonDeg.toFixed(1)}}°E`;
+      const shortCoord = `${{ns}}, ${{ew}}`;
+      const pinKey = `pin_${{p}}_${{latDeg.toFixed(2)}}_${{lonDeg.toFixed(2)}}`;
+      if (!userPins.some(x => x.key === pinKey)) {{
+        userPins.push({{ key: pinKey, planet: p, lat: latDeg, lon: lonDeg, shortCoord, label: `📍 ${{shortCoord}}` }});
+        const cntEl = document.getElementById("userPinCount");
+        if (cntEl) cntEl.textContent = String(userPins.length);
+        if (gClearPinsBtn) gClearPinsBtn.style.display = "inline-block";
+      }}
+      await openPinnedCoordinate(p, latDeg, lonDeg, shortCoord);
+    }};
     syncGlobeToSite(0);
     renderGlobe();
   }})();
@@ -4612,6 +4631,84 @@ if (ML_LAB_ENABLED) {{
     }};
   }})();
 }}
+
+// --- Shareable Deep-Link URLs (?site=... or ?planet=...&lat=...&lon=...&az=...&el=...&layer=...&ws=...) ---
+(function initShareableUrls() {{
+  const shareBtn = document.getElementById("shareViewBtn");
+  function getActiveWs() {{
+    const activeTab = document.querySelector(".main-tab.active");
+    return activeTab ? (activeTab.dataset.ws || "terrain") : "terrain";
+  }}
+  if (shareBtn) {{
+    shareBtn.addEventListener("click", async () => {{
+      const s = DECODED[activeIdx] || DECODED[0];
+      const u = new URL(window.location.href);
+      u.search = "";
+      const ws = getActiveWs();
+      if (ws !== "terrain") u.searchParams.set("ws", ws);
+      if (s && (s.key || "").startsWith("pin_")) {{
+        u.searchParams.set("planet", s.body || "moon");
+        u.searchParams.set("lat", Number(s.latDeg || 0).toFixed(2));
+        u.searchParams.set("lon", Number(s.lonDeg || 0).toFixed(2));
+      }} else if (s && s.key) {{
+        u.searchParams.set("site", s.key);
+      }}
+      u.searchParams.set("az", parseFloat(azSlider.value).toFixed(1));
+      u.searchParams.set("el", parseFloat(elSlider.value).toFixed(1));
+      u.searchParams.set("exag", parseFloat(exagSlider.value).toFixed(1));
+      if (mode !== 0) u.searchParams.set("layer", String(mode));
+      if (splitEnabled) u.searchParams.set("split", "1");
+      try {{ window.history.replaceState(null, "", u.toString()); }} catch (_) {{}}
+      try {{
+        await navigator.clipboard.writeText(u.toString());
+        shareBtn.textContent = "✓ Link Copied!";
+      }} catch (_) {{
+        shareBtn.textContent = "✓ URL Updated";
+      }}
+      setTimeout(() => {{ shareBtn.textContent = "🔗 Share"; }}, 2200);
+    }});
+  }}
+
+  async function applyInitialUrlParams() {{
+    const params = new URLSearchParams(window.location.search);
+    if (!params.toString()) return;
+    const ws = params.get("ws");
+    const planet = params.get("planet");
+    const lat = params.get("lat");
+    const lon = params.get("lon");
+    const siteKey = params.get("site");
+
+    if (planet && lat !== null && lon !== null && typeof window._openPinnedFromUrl === "function") {{
+      const latNum = parseFloat(lat), lonNum = parseFloat(lon);
+      if (Number.isFinite(latNum) && Number.isFinite(lonNum)) {{
+        await window._openPinnedFromUrl(planet.toLowerCase(), latNum, lonNum);
+      }}
+    }} else if (siteKey) {{
+      const idx = DECODED.findIndex(x => x.key === siteKey);
+      if (idx >= 0) loadSite(idx);
+    }}
+    if (params.has("az")) azSlider.value = params.get("az");
+    if (params.has("el")) elSlider.value = params.get("el");
+    if (params.has("exag")) exagSlider.value = params.get("exag");
+    if (params.has("layer")) {{
+      const lv = parseInt(params.get("layer"), 10);
+      if (!Number.isNaN(lv) && lv >= 0 && lv <= 7) {{
+        mode = lv;
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.toggle("active", parseInt(b.dataset.mode, 10) === lv));
+        updateLayerLegend();
+      }}
+    }}
+    if (params.has("split")) {{
+      splitEnabled = params.get("split") === "1";
+      updateSplitVisuals();
+    }}
+    if (ws && ["terrain", "globe", "ml"].includes(ws) && typeof window.setMainWorkspace === "function") {{
+      window.setMainWorkspace(ws);
+    }}
+    render();
+  }}
+  applyInitialUrlParams();
+}})();
 </script>
 </body>
 </html>

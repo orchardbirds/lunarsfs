@@ -10,21 +10,25 @@ from lunarsfs.benchmark.dataset import (
 )
 
 from lunarsfs.benchmark.hirise import (
+    JEZERO_MULTIORBIT_CORRIDORS,
     MARS_HIRISE_SITES,
     MarsHiRISEBenchDataset,
     MarsHiRISESiteSpec,
     fetch_mars_hirise_benchmark,
+    fetch_mars_hirise_multiorbit_benchmark,
 )
 
 __all__ = [
     "BENCH_NAC_SITES",
     "BenchSiteSpec",
+    "JEZERO_MULTIORBIT_CORRIDORS",
     "LunarSFSBenchDataset",
     "MARS_HIRISE_SITES",
     "MarsHiRISEBenchDataset",
     "MarsHiRISESiteSpec",
     "collect_psr_benchmark_records",
     "fetch_mars_hirise_benchmark",
+    "fetch_mars_hirise_multiorbit_benchmark",
     "harvest_nac_benchmark",
     "write_croissant_metadata",
 ]

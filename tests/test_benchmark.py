@@ -157,3 +157,20 @@ def test_mars_hirise_dataset_and_macro_sun_estimator(tmp_path: Path) -> None:
     assert len(ds) == 1
     item = ds[0]
     assert item["planet"] == "mars" and item["dtm_gt"].shape == (48, 48)
+
+
+def test_published_croissant_metadata_is_strictly_valid() -> None:
+    """Verify paper/benchmark/croissant.json passes strict MLCommons Croissant 1.0 schema checks."""
+    import importlib.util
+
+    root = Path(__file__).resolve().parent.parent
+    cr_path = root / "paper" / "benchmark" / "croissant.json"
+    val_script = root / "scripts" / "validate_croissant.py"
+    if not (cr_path.exists() and val_script.exists()):
+        return
+    spec = importlib.util.spec_from_file_location("validate_croissant", val_script)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    errs = mod.validate_croissant_file(cr_path)
+    assert errs == [], f"Croissant 1.0 validation errors: {errs}"

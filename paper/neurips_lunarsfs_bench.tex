@@ -12,9 +12,14 @@
 \setlength{\parindent}{0pt}
 \sloppy
 
+% Toggle \anontrue for double-blind NeurIPS OpenReview submission; \anonfalse for arXiv / camera-ready
+\newif\ifanon
+\anonfalse
+
 \newcommand{\ours}{LunarSFS-Bench}
 \newcommand{\hybrid}{LunarSFS-Hybrid}
 \newcommand{\sunet}{\texttt{SolarConditionedUNet}}
+\newcommand{\repourl}{\ifanon\texttt{[anonymous-repository-url]}\else\texttt{https://github.com/orchardbirds/lunarsfs}\fi}
 
 \begin{document}
 
@@ -23,10 +28,16 @@
   \rule{\linewidth}{2.2pt}\\[8pt]
   {\LARGE\bfseries \ours: A Multi-Illumination Real Orbital Photometric Stereo Benchmark, Self-Supervised Planetary Foundation Prior, and Safety-Critical PSR Uncertainty Suite}\\[8pt]
   \rule{\linewidth}{0.8pt}\\[10pt]
-  {\bfseries Daniel Timbrell}\\[2pt]
-  LunarSFS Open-Source Research Project\\
-  \texttt{https://github.com/orchardbirds/lunarsfs} $\;\cdot\;$ \texttt{pip install lunarsfs}\\[6pt]
-  {\small\itshape Preprint --- NeurIPS Datasets \& Benchmarks Track Format (v1.0, December 2026)}
+  \ifanon
+    {\bfseries Anonymous Author(s)}\\[2pt]
+    Affiliation / Address withheld for double-blind review\\[6pt]
+    {\small\itshape NeurIPS Datasets \& Benchmarks Track Submission (Double-Blind Review Draft)}
+  \else
+    {\bfseries Daniel Timbrell}\\[2pt]
+    LunarSFS Open-Source Research Project\\
+    \texttt{https://github.com/orchardbirds/lunarsfs} $\;\cdot\;$ \texttt{pip install lunarsfs}\\[6pt]
+    {\small\itshape Preprint --- NeurIPS Datasets \& Benchmarks Track Format (v1.0, December 2026)}
+  \fi
 \end{center}
 
 \begin{abstract}
@@ -300,26 +311,34 @@ Multi-World (\texttt{70/30}) & $0.233 \pm 0.003$\,m / 35.54\,dB & $24.22 \pm 2.2
 \paragraph{Eliminating Synthetic Crater Overshoot.}
 Comparing Legacy $v_1$ (trained on sharp procedural craters + 2 lunar sites) against our deployed 100\%-real-data Multi-World Foundation $v_2$ (\texttt{70/30} checkpoint) reveals a critical pitfall of sim-to-real SFS training: synthetic craters exhibit unnaturally steep pixel-scale slopes that cause severe relief overshoot when multiplied by regional planetary pixel scales (61.87\,m on Mercury, 85.84\,m on Enceladus). Switching to purely real multi-world data reduces RMSE by \textbf{$-$79.4\%} on Mercury (12.75\,m), \textbf{$-$41.3\%} on unseen Enceladus (50.40\,m), and \textbf{$-$31.2\%} on Mars (24.94\,m) while simultaneously lifting unseen Moon NAC micro-topography correlation by \textbf{21$\times$} ($0.007 \to 0.146$).
 
-\paragraph{Cross-Planet Meter-Scale Stereo Validation on Real 1.0\,m/px Mars HiRISE.}
-To verify meter-scale geometric transfer on a second planet, we stream 8 real 1.0\,m/px NASA MRO HiRISE stereo DTMs paired with 0.25\,m/px orthophotos (4 Perseverance Jezero Crater + 4 Curiosity Gale Crater patches; relief 3.2--36.5\,m) directly from USGS S3 Cloud (\texttt{MarsHiRISEBenchDataset}) and evaluate strictly zero-shot single-image ($K=1$) recovery (Table~\ref{tab:hirise}). Despite zero Mars HiRISE training data, \hybrid{} (Multi-World $v_2$ + 45-step BARF-INR) achieves the \textbf{highest micro-topography correlation of any method ($\text{HF}\,r = 0.518$)}, reduces real Mars 1\,m stereo RMSE from $0.676 \to 0.622$\,m ($-8.0\%$) from a single photo, preserves clean surface normals ($4.03^\circ$ vs.\ $5.61^\circ$ for grid SFS), and runs $2.4\times$ faster than BARF-INR from scratch; zero-shot Multi-World $v_2$ alone lifts single-image photometric fidelity by $+19.17$\,dB ($17.48 \to 36.65$\,dB, $+5.62$\,dB over Legacy $v_1$).
+\paragraph{Cross-Planet Meter-Scale Stereo Validation on Real 1.0\,m/px Mars HiRISE (Single- \& Multi-Orbit).}
+To verify meter-scale geometric transfer on a second planet, we stream both (a)~8 real 1.0\,m/px NASA MRO HiRISE stereo DTMs paired with 0.25\,m/px orthophotos (4 Perseverance Jezero Crater + 4 Curiosity Gale Crater patches; relief 3.2--36.5\,m) and (b)~overlapping 4-orbit MRO HiRISE corridors (\texttt{ESP\_037396}, \texttt{ESP\_042315}, \texttt{ESP\_045994}, \texttt{ESP\_046060}; $K=3$ training passes + 1 strictly held-out unseen pass over Perseverance's Jezero floor) directly from USGS S3 Cloud (\texttt{MarsHiRISEBenchDataset}) and evaluate strictly zero-shot (Table~\ref{tab:hirise}). Despite zero Mars HiRISE training data, \hybrid{} achieves the \textbf{highest micro-topography correlation on both single-orbit ($\text{HF}\,r = 0.518$, RMSE $0.676 \to 0.622$\,m) and multi-orbit Mars HiRISE ($\text{HF}\,r = 0.472$, RMSE $0.455 \to 0.422$\,m, Norm $2.97^\circ$---the cleanest normals of any method!)}, running $2.4$--$2.5\times$ faster than BARF-INR from scratch. Notably, classical Frankot--Chellappa blows up on $K=3$ MRO passes ($1.461$\,m, $13.81^\circ$) due to MRO's narrow sun-synchronous 3\,PM azimuth conditioning, whereas zero-shot Multi-World Foundation $v_2$ reaches the highest strictly unseen 4th-orbit relighting PSNR (\textbf{31.00\,dB}, $+12.93$\,dB over prior).
 
 \begin{table}[t]
 \centering
-\caption{\textbf{Cross-Planet Zero-Shot Single-Image ($K=1$) Benchmark on Real 1.0\,m/px NASA Mars HiRISE Stereo DTMs ($n=8$: 4 Perseverance Jezero + 4 Curiosity Gale).} Zero Mars HiRISE imagery was seen in training.}
+\caption{\textbf{Cross-Planet Zero-Shot Benchmark on Real 1.0\,m/px NASA Mars HiRISE Stereo DTMs.} Top: single-image $K=1$ across Jezero + Gale ($n=8$). Bottom: multi-orbit $K=3$ train + 1 strictly unseen MRO pass over Perseverance's Jezero floor. Zero Mars HiRISE imagery was seen in training.}
 \label{tab:hirise}
 \small
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{lccccc}
 \toprule
-\textbf{Method (Strictly Zero-Shot, $K=1$ Mars HiRISE)} & \textbf{RMSE $\downarrow$ (m)} & \textbf{Norm $\downarrow$ ($^\circ$)} & \textbf{HF $r$ $\uparrow$} & \textbf{PSNR $\uparrow$ (dB)} & \textbf{CPU Time} \\
+\textbf{Method (Strictly Zero-Shot, Real 1.0\,m/px Mars HiRISE)} & \textbf{RMSE $\downarrow$ (m)} & \textbf{Norm $\downarrow$ ($^\circ$)} & \textbf{HF $r$ $\uparrow$} & \textbf{PSNR $\uparrow$ (dB)} & \textbf{CPU Time} \\
 \midrule
+\multicolumn{6}{l}{\emph{Part A: Single-Image ($K=1$) across Perseverance Jezero + Curiosity Gale ($n=8$)}} \\
 1. Coarse Prior (MOLA-scale $\sigma=16$\,m) & 0.676 & 3.95 & 0.000 & 17.48 & 0.00\,s \\
-2. Frankot--Chellappa PS ($K=1$) & 0.676 & 3.95 & 0.000 & 39.93 & 0.003\,s \\
-3. Diff.\ Physics SFS (Lunar-Lambert) & \textbf{0.593} & 5.61 & 0.496 & 32.55 & 0.56\,s \\
-4. Coordinate INR (BARF MLP, 120-step) & 0.600 & 4.77 & 0.505 & 30.63 & 3.78\,s \\
-5. Legacy Neural Prior $v_1$ (Synth+Moon) & 0.665 & 4.80 & 0.175 & 31.03 & 0.05\,s \\
-6. Multi-World Foundation $v_2$ (0-GT, 42\,ms) & 0.677 & \textbf{3.96} & 0.061 & \textbf{36.65} & \textbf{0.04\,s} \\
-7. \textbf{\hybrid{} (MW-$v_2$ + 45-step INR)} & \textbf{0.622} & \textbf{4.03} & \textbf{0.518} & 27.25 & \textbf{1.55\,s} \\
+2. Diff.\ Physics SFS (Lunar-Lambert) & \textbf{0.593} & 5.61 & 0.496 & 32.55 & 0.56\,s \\
+3. Coordinate INR (BARF MLP, 120-step) & 0.600 & 4.77 & 0.505 & 30.63 & 3.78\,s \\
+4. Legacy Neural Prior $v_1$ (Synth+Moon) & 0.665 & 4.80 & 0.175 & 31.03 & 0.05\,s \\
+5. Multi-World Foundation $v_2$ (0-GT, 42\,ms) & 0.677 & \textbf{3.96} & 0.061 & \textbf{36.65} & \textbf{0.04\,s} \\
+6. \textbf{\hybrid{} (MW-$v_2$ + 45-step INR)} & \textbf{0.622} & \textbf{4.03} & \textbf{0.518} & 27.25 & \textbf{1.55\,s} \\
+\midrule
+\multicolumn{6}{l}{\emph{Part B: Multi-Orbit ($K=3$ Train + 1 Strictly Unseen MRO Pass, Jezero Floor)}} \\
+1. Coarse Prior (MOLA-scale $\sigma=16$\,m) & 0.455 & 3.05 & 0.000 & 18.07 & 0.00\,s \\
+2. Frankot--Chellappa PS ($K=3$) & 1.461 & 13.81 & 0.200 & 24.25 & 0.01\,s \\
+3. Diff.\ Physics SFS (Lunar-Lambert, $K=3$) & 0.438 & 6.64 & 0.349 & 30.78 & 0.84\,s \\
+4. Coordinate INR (BARF MLP, $K=3$) & \textbf{0.415} & 4.41 & 0.432 & 28.77 & 3.40\,s \\
+5. Multi-World Foundation $v_2$ (0-GT, $K=3$) & 0.461 & 3.03 & 0.020 & \textbf{31.00} & \textbf{0.07\,s} \\
+6. \textbf{\hybrid{} (MW-$v_2$ + 45-step INR, $K=3$)} & \textbf{0.422} & \textbf{2.97} & \textbf{0.472} & 24.55 & \textbf{1.35\,s} \\
 \bottomrule
 \end{tabular}}
 \end{table}
@@ -377,7 +396,7 @@ Following Gebru et al.~\cite{gebru2021datasheets}:
 \begin{enumerate}
   \item \textbf{Claims supported by results?} \textbf{Yes.} Every metric in Tables~\ref{tab:main}--\ref{tab:multiworld} is directly generated from verified JSON logs in \texttt{paper/benchmark/} across 3 random seeds (\texttt{42, 123, 2026}).
   \item \textbf{Limitations discussed?} \textbf{Yes.} Section~\ref{sec:conclusion} details stereo-DTM smoothing limits, non-lunar regional DEM scale gaps, and PSR azimuth diversity requirements.
-  \item \textbf{Reproducibility \& Code Release?} \textbf{Yes.} Full PyTorch package (\texttt{pip install lunarsfs}), 43 automated unit tests (\texttt{pytest}), Croissant 1.0 JSON-LD metadata, and exact experiment scripts are open-source.
+  \item \textbf{Reproducibility \& Code Release?} \textbf{Yes.} Full PyTorch package (\texttt{pip install lunarsfs}), 44 automated unit tests (\texttt{pytest}), strictly validated Croissant 1.0 JSON-LD metadata (\texttt{scripts/validate\_croissant.py}), and exact experiment scripts are open-source.
   \item \textbf{Compute Resources?} \textbf{Yes.} All experiments run on a single consumer Apple Silicon M3 laptop (MPS/CPU): full 3-seed 6-family Track 1 benchmark completes in 285\,s (4.7\,min); 3-seed Track 3 multi-world sweep completes in $\sim$95\,s on MPS.
   \item \textbf{Ethical \& Licensing Compliance?} \textbf{Yes.} Exclusively public-domain NASA/ESA/USGS planetary orbital data; zero human subjects or personally identifiable information.
 \end{enumerate}

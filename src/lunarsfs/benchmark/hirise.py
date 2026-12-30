@@ -207,6 +207,151 @@ def fetch_mars_hirise_benchmark(
     return manifest
 
 
+JEZERO_MULTIORBIT_CORRIDORS: tuple[dict[str, Any], ...] = (
+    {
+        "corridor_key": "jezero_delta_west",
+        "title": "Jezero Western Delta (4 MRO Orbits)",
+        "centers_xy": ((4583600.0, 1094200.0), (4584100.0, 1096200.0), (4583500.0, 1092400.0)),
+        "strips": (
+            "ESP_036618_1985_SOUTH_Edited_affine_25cm_Eqc_latTs0_lon0.tif",
+            "ESP_037119_1985_SOUTH_Edited_affine_25cm_Eqc_latTs0_lon0_offNadir.tif",
+            "ESP_037396_1985_Edited_affine_25cm_Eqc_latTs0_lon0.tif",
+            "ESP_042315_1985_Edited_affine_25cm_Eqc_latTs0_lon0_offNadir.tif",
+        ),
+    },
+    {
+        "corridor_key": "jezero_perseverance_floor",
+        "title": "Jezero Perseverance Landing Floor (4 MRO Orbits)",
+        "centers_xy": ((4588000.0, 1093500.0), (4588800.0, 1095500.0), (4587500.0, 1091200.0)),
+        "strips": (
+            "ESP_037396_1985_Edited_affine_25cm_Eqc_latTs0_lon0.tif",
+            "ESP_042315_1985_Edited_affine_25cm_Eqc_latTs0_lon0_offNadir.tif",
+            "ESP_045994_1985_Edited_affine_25cm_Eqc_latTs0_lon0.tif",
+            "ESP_046060_1985_Edited_affine_25cm_Eqc_latTs0_lon0_offNadir.tif",
+        ),
+    },
+    {
+        "corridor_key": "jezero_east_floor",
+        "title": "Jezero Eastern Floor (4 MRO Orbits)",
+        "centers_xy": ((4592400.0, 1092500.0), (4592900.0, 1095500.0), (4592200.0, 1090200.0)),
+        "strips": (
+            "ESP_045994_1985_Edited_affine_25cm_Eqc_latTs0_lon0.tif",
+            "ESP_046060_1985_Edited_affine_25cm_Eqc_latTs0_lon0_offNadir.tif",
+            "ESP_048842_1985_Edited_affine_25cm_Eqc_latTs0_lon0.tif",
+            "ESP_048908_1985_Edited_affine_25cm_Eqc_latTs0_lon0_offNadir.tif",
+        ),
+    },
+)
+
+
+def fetch_mars_hirise_multiorbit_benchmark(
+    out_dir: str | Path = "data/lunarsfs_bench_mars_hirise_multiorbit",
+    patches_per_corridor: int = 2,
+    size_px: int = 128,
+    prior_blur_m: float = 16.0,
+) -> dict[str, Any]:
+    """Stream real multi-orbit (K=3 train + 1 held-out MRO pass) 1.0 m/px Jezero HiRISE stacks."""
+    base = "https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/mars2020_trn/HiRISE/"
+    dtm_url = base + "JEZ_hirise_soc_006_DTM_MOLAtopography_DeltaGeoid_1m_Eqc_latTs0_lon0_blend40.tif"
+    out = Path(out_dir)
+    (out / "patches").mkdir(parents=True, exist_ok=True)
+
+    gdal_env = dict(
+        GDAL_HTTP_VERSION="1.1",
+        CPL_VSIL_CURL_USE_HEAD="NO",
+        GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+        GDAL_HTTP_TIMEOUT="30",
+    )
+
+    records: list[dict[str, Any]] = []
+    with rasterio.Env(**gdal_env):
+        with rasterio.open(dtm_url) as dtm_ds:
+            nodata_d = dtm_ds.nodata
+            for corr in JEZERO_MULTIORBIT_CORRIDORS:
+                strip_handles = [rasterio.open(base + sf) for sf in corr["strips"]]
+                try:
+                    collected = 0
+                    for cx, cy in corr["centers_xy"]:
+                        if collected >= patches_per_corridor:
+                            break
+                        half = size_px * 0.5
+                        win_d = from_bounds(cx - half, cy - half, cx + half, cy + half, dtm_ds.transform)
+                        dem = dtm_ds.read(1, window=win_d, out_shape=(size_px, size_px), resampling=Resampling.bilinear).astype(np.float32)
+                        if not np.all(np.isfinite(dem)):
+                            continue
+                        if nodata_d is not None and np.any(np.abs(dem - float(nodata_d)) < 1.0):
+                            continue
+                        relief = float(np.ptp(dem))
+                        if relief < 2.0:
+                            continue
+                        dem = dem - float(np.mean(dem))
+                        prior_np = _gaussian_blur_2d(torch.from_numpy(dem), sigma_px=prior_blur_m).numpy().astype(np.float32)
+
+                        imgs_valid, svs_valid, orbit_ids = [], [], []
+                        for sf, ds_s in zip(corr["strips"], strip_handles):
+                            b = ds_s.bounds
+                            if cx - half < b.left or cx + half > b.right or cy - half < b.bottom or cy + half > b.top:
+                                continue
+                            win_s = from_bounds(cx - half, cy - half, cx + half, cy + half, ds_s.transform)
+                            arr = ds_s.read(1, window=win_s, out_shape=(size_px, size_px), resampling=Resampling.average).astype(np.float32)
+                            if float(np.mean(arr <= 1.0)) > 0.02 or float(np.std(arr)) < 4.0:
+                                continue
+                            med = max(float(np.median(arr)), 1.0)
+                            im_n = np.clip(arr * (0.14 / med), 0.01, 0.50).astype(np.float32)
+                            sv = _estimate_macro_sun_vector(prior_np, im_n, pixel_scale=1.0)
+                            imgs_valid.append(im_n)
+                            svs_valid.append(sv)
+                            orbit_ids.append(sf[:15])
+
+                        if len(imgs_valid) < 3:
+                            continue
+                        imgs_arr = np.stack(imgs_valid, axis=0)
+                        svs_arr = np.stack(svs_valid, axis=0)
+                        sample_id = f"{corr['corridor_key']}_p{collected}"
+                        npz_rel = f"patches/{sample_id}.npz"
+                        np.savez_compressed(
+                            out / npz_rel,
+                            images_train=imgs_arr[:-1],
+                            sun_train=svs_arr[:-1],
+                            images_test=imgs_arr[-1:],
+                            sun_test=svs_arr[-1:],
+                            dtm_gt=dem,
+                            prior_lola=prior_np,
+                            pixel_scale=np.float32(1.0),
+                        )
+                        records.append(
+                            {
+                                "sample_id": sample_id,
+                                "site_key": corr["corridor_key"],
+                                "title": corr["title"],
+                                "planet": "mars",
+                                "pixel_scale_m": 1.0,
+                                "n_train_views": int(len(imgs_valid) - 1),
+                                "n_test_views": 1,
+                                "orbit_ids": orbit_ids,
+                                "dtm_relief_m": round(relief, 2),
+                                "prior_rmse_m": round(float(np.sqrt(np.mean((dem - prior_np) ** 2))), 4),
+                                "npz_rel": npz_rel,
+                            }
+                        )
+                        collected += 1
+                finally:
+                    for h in strip_handles:
+                        h.close()
+
+    manifest = {
+        "benchmark_name": "LunarSFS-Bench Mars HiRISE Multi-Orbit 1m Track",
+        "version": "1.0.0",
+        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "license": "MIT (code) + NASA/USGS Public Domain (MRO HiRISE TRN)",
+        "prior_blur_m": prior_blur_m,
+        "total_samples": len(records),
+        "samples": records,
+    }
+    (out / "hirise_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return manifest
+
+
 class MarsHiRISEBenchDataset(Dataset):
     """PyTorch Dataset loader for the real 1.0 m/px NASA Mars HiRISE stereo SFS track."""
 

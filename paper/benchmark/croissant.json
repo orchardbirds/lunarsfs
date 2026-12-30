@@ -2,85 +2,233 @@
   "@context": {
     "@language": "en",
     "@vocab": "https://schema.org/",
+    "citeAs": "cr:citeAs",
+    "column": "cr:column",
+    "conformsTo": "dct:conformsTo",
     "cr": "http://mlcommons.org/croissant/",
+    "rai": "http://mlcommons.org/croissant/RAI/",
+    "data": {
+      "@id": "cr:data",
+      "@type": "@json"
+    },
+    "dataType": {
+      "@id": "cr:dataType",
+      "@type": "@vocab"
+    },
     "dct": "http://purl.org/dc/terms/",
-    "sc": "https://schema.org/"
+    "examples": {
+      "@id": "cr:examples",
+      "@type": "@json"
+    },
+    "extract": "cr:extract",
+    "field": "cr:field",
+    "fileProperty": "cr:fileProperty",
+    "fileObject": "cr:fileObject",
+    "fileSet": "cr:fileSet",
+    "format": "cr:format",
+    "includes": "cr:includes",
+    "isLiveDataset": "cr:isLiveDataset",
+    "jsonPath": "cr:jsonPath",
+    "key": "cr:key",
+    "md5": "cr:md5",
+    "parentField": "cr:parentField",
+    "path": "cr:path",
+    "recordSet": "cr:recordSet",
+    "references": "cr:references",
+    "regex": "cr:regex",
+    "repeated": "cr:repeated",
+    "replace": "cr:replace",
+    "sc": "https://schema.org/",
+    "separator": "cr:separator",
+    "source": "cr:source",
+    "subField": "cr:subField",
+    "transform": "cr:transform"
   },
   "@type": "sc:Dataset",
   "name": "LunarSFS-Bench",
-  "description": "Multi-instrument planetary photometric stereo, Permanently Shadowed Region (PSR) 1+2-bounce indirect radiosity, LRO Diviner thermophysics, and calibrated epistemic uncertainty benchmark spanning 100% of NASA's LRO LROC SDPPHO archive paired with 2-5 m/px Stereo DTMs, plus real KPLO ShadowCam South Pole PSR stacks.",
+  "description": "Multi-instrument planetary photometric stereo, Permanently Shadowed Region (PSR) 1+2-bounce indirect radiosity, calibrated epistemic uncertainty, and cross-planet 1.0 m/px Mars HiRISE benchmark spanning 42 geographically split NASA LROC SDPPHO+NAC_DTM stacks (11 sites), 8 real KPLO ShadowCam South Pole PSR craters, and multi-orbit NASA MRO HiRISE Jezero & Gale stacks.",
+  "conformsTo": "http://mlcommons.org/croissant/1.0",
+  "cr:conformsTo": "http://mlcommons.org/croissant/1.0",
+  "citeAs": "@article{timbrell2026lunarsfsbench, title={LunarSFS-Bench: A Multi-Illumination Real Orbital Photometric Stereo Benchmark, Self-Supervised Planetary Foundation Prior, and Safety-Critical PSR Uncertainty Suite}, author={Daniel Timbrell}, year={2026}, url={https://github.com/orchardbirds/lunarsfs}}",
+  "datePublished": "2026-12-30",
   "version": "1.0.0",
   "license": "https://opensource.org/licenses/MIT",
   "url": "https://github.com/orchardbirds/lunarsfs",
-  "datePublished": "2026-12-30",
-  "cr:conformsTo": "http://mlcommons.org/croissant/1.0",
+  "creator": {
+    "@type": "Person",
+    "name": "Daniel Timbrell"
+  },
+  "keywords": [
+    "photometric-stereo",
+    "shape-from-shading",
+    "planetary-science",
+    "lunar-south-pole",
+    "mars-hirise",
+    "shadowcam",
+    "uncertainty-quantification",
+    "self-supervised-learning"
+  ],
   "distribution": [
     {
       "@type": "cr:FileObject",
       "@id": "bench_manifest",
       "name": "bench_manifest.json",
-      "contentUrl": "bench_manifest.json",
+      "description": "Geographic split manifest and provenance metadata for all 42 Track 1 NASA LROC NAC stacks.",
+      "contentUrl": "https://raw.githubusercontent.com/orchardbirds/lunarsfs/main/paper/benchmark/bench_manifest.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "benchmark_results",
+      "name": "benchmark_results.json",
+      "description": "Verified 3-seed 6-family Track 1 and Track 2 KPLO ShadowCam PSR UQ results.",
+      "contentUrl": "https://raw.githubusercontent.com/orchardbirds/lunarsfs/main/paper/benchmark/benchmark_results.json",
       "encodingFormat": "application/json"
     },
     {
       "@type": "cr:FileSet",
       "@id": "nac_patches",
       "name": "NAC-SFS compressed NPZ stacks",
-      "includes": "patches/*.npz",
-      "encodingFormat": "application/octet-stream"
+      "description": "42 co-registered 128x128 multi-illumination LROC SDPPHO + NAC_DTM compressed NumPy stacks.",
+      "containedIn": {
+        "@id": "bench_manifest"
+      },
+      "encodingFormat": "application/octet-stream",
+      "includes": "patches/*.npz"
     }
   ],
   "recordSet": [
     {
       "@type": "cr:RecordSet",
       "@id": "nac_sfs_samples",
-      "name": "NAC-SFS Multi-Illumination Stacks",
-      "description": "42 geographically disjoint multi-view LROC NAC stacks with aligned NASA Stereo DTMs.",
+      "name": "nac_sfs_samples",
+      "description": "Track 1: 42 geographically disjoint multi-view NASA LROC NAC stacks (22 train / 8 val / 12 test across 11 sites) paired with aligned NASA Stereo DTMs.",
       "field": [
         {
           "@type": "cr:Field",
+          "@id": "nac_sfs_samples/sample_id",
           "name": "sample_id",
-          "dataType": "sc:Text"
+          "description": "Unique patch identifier (site_key + patch index).",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": { "@id": "bench_manifest" },
+            "extract": { "jsonPath": "$.samples[*].sample_id" }
+          }
         },
         {
           "@type": "cr:Field",
+          "@id": "nac_sfs_samples/split",
           "name": "split",
-          "dataType": "sc:Text"
+          "description": "Strict site-disjoint geographic split (train, val, or test).",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": { "@id": "bench_manifest" },
+            "extract": { "jsonPath": "$.samples[*].split" }
+          }
         },
         {
           "@type": "cr:Field",
+          "@id": "nac_sfs_samples/pixel_scale_m",
           "name": "pixel_scale_m",
-          "dataType": "sc:Float"
+          "description": "Ground sampling distance in meters per pixel (0.4 to 5.0 m/px).",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": { "@id": "bench_manifest" },
+            "extract": { "jsonPath": "$.samples[*].pixel_scale_m" }
+          }
         },
         {
           "@type": "cr:Field",
+          "@id": "nac_sfs_samples/images_train",
           "name": "images_train",
-          "dataType": "sc:Float"
+          "description": "Training multi-illumination reflectance stack (K, 128, 128) float32.",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": { "@id": "nac_patches" },
+            "extract": { "fileProperty": "content" }
+          }
         },
         {
           "@type": "cr:Field",
+          "@id": "nac_sfs_samples/sun_train",
           "name": "sun_train",
-          "dataType": "sc:Float"
+          "description": "Unit 3D solar illumination vectors (K, 3) float32.",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": { "@id": "nac_patches" },
+            "extract": { "fileProperty": "content" }
+          }
         },
         {
           "@type": "cr:Field",
+          "@id": "nac_sfs_samples/images_test",
           "name": "images_test",
-          "dataType": "sc:Float"
+          "description": "Strictly held-out unseen solar view (1, 128, 128) for relighting PSNR.",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": { "@id": "nac_patches" },
+            "extract": { "fileProperty": "content" }
+          }
         },
         {
           "@type": "cr:Field",
-          "name": "sun_test",
-          "dataType": "sc:Float"
-        },
-        {
-          "@type": "cr:Field",
+          "@id": "nac_sfs_samples/dtm_gt",
           "name": "dtm_gt",
-          "dataType": "sc:Float"
+          "description": "NASA LROC Stereo DTM ground-truth elevation in meters (128, 128).",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": { "@id": "nac_patches" },
+            "extract": { "fileProperty": "content" }
+          }
         },
         {
           "@type": "cr:Field",
+          "@id": "nac_sfs_samples/prior_lola",
           "name": "prior_lola",
-          "dataType": "sc:Float"
+          "description": "Coarse LOLA-scale elevation prior (sigma=16 m Gaussian blur of DTM, 128, 128).",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": { "@id": "nac_patches" },
+            "extract": { "fileProperty": "content" }
+          }
+        }
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "psr_safety_craters",
+      "name": "psr_safety_craters",
+      "description": "Track 2: 8 real 100%-PSR KPLO ShadowCam South Pole craters with Epistemic Physics-Perturbed uncertainty (sigma_z) and held-out orbit HF r.",
+      "field": [
+        {
+          "@type": "cr:Field",
+          "@id": "psr_safety_craters/crater",
+          "name": "crater",
+          "dataType": "sc:Text",
+          "source": {
+            "fileObject": { "@id": "benchmark_results" },
+            "extract": { "jsonPath": "$.track2_psr_uq.records[*].crater" }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "psr_safety_craters/delta_hf_r",
+          "name": "delta_hf_r",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": { "@id": "benchmark_results" },
+            "extract": { "jsonPath": "$.track2_psr_uq.records[*].delta_hf_r" }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "psr_safety_craters/mean_sigma_z_m",
+          "name": "mean_sigma_z_m",
+          "dataType": "sc:Float",
+          "source": {
+            "fileObject": { "@id": "benchmark_results" },
+            "extract": { "jsonPath": "$.track2_psr_uq.records[*].mean_sigma_z_m" }
+          }
         }
       ]
     }

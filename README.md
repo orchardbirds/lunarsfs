@@ -3,7 +3,7 @@
 **Turning Moon shadows into 3D.**
 
 [![PyPI](https://img.shields.io/pypi/v/lunarsfs?color=blue&label=PyPI)](https://pypi.org/project/lunarsfs/)
-[![CI](https://img.shields.io/badge/tests-43%20passing-brightgreen)](#testing)
+[![CI](https://img.shields.io/badge/tests-44%20passing-brightgreen)](#testing)
 [![Live 3D Demo](https://img.shields.io/badge/Live%203D%20Demo-18%20Worlds%20%2B%20ML%20Lab-58a6ff)](https://orchardbirds.github.io/lunarsfs/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/orchardbirds/lunarsfs/blob/main/notebooks/quickstart.ipynb)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)

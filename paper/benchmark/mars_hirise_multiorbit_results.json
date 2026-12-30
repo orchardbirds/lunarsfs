@@ -1,0 +1,63 @@
+{
+  "benchmark": "LunarSFS-Bench Mars HiRISE Multi-Orbit 1.0 m/px (K=3 Train + 1 Unseen MRO Pass)",
+  "n_samples": 2,
+  "site": "Jezero Crater (Perseverance) \u2014 3 Overlapping 4-Orbit Corridors",
+  "summary": {
+    "1. Coarse Prior (MOLA-scale)": {
+      "height_rmse_m": 0.45454278588294983,
+      "height_mae_m": 0.3460949957370758,
+      "normal_mae_deg": 3.045782208442688,
+      "hf_corr_r": 0.0,
+      "relight_psnr_db": 18.072871084776096,
+      "runtime_sec": 0.0
+    },
+    "2. Frankot-Chellappa PS (K=3)": {
+      "height_rmse_m": 1.4610826969146729,
+      "height_mae_m": 1.1639082729816437,
+      "normal_mae_deg": 13.811107158660889,
+      "hf_corr_r": 0.20027517456646748,
+      "relight_psnr_db": 24.247851529602826,
+      "runtime_sec": 0.007529562513809651
+    },
+    "3. Diff. Physics SFS (Lunar-Lambert, K=3)": {
+      "height_rmse_m": 0.43825486302375793,
+      "height_mae_m": 0.32508569955825806,
+      "normal_mae_deg": 6.640501499176025,
+      "hf_corr_r": 0.34884240235559705,
+      "relight_psnr_db": 30.78041260737414,
+      "runtime_sec": 0.8397331039886922
+    },
+    "4. Coordinate INR (BARF MLP, K=3)": {
+      "height_rmse_m": 0.41521523892879486,
+      "height_mae_m": 0.3107987642288208,
+      "normal_mae_deg": 4.406283020973206,
+      "hf_corr_r": 0.4318109393982035,
+      "relight_psnr_db": 28.771861614419876,
+      "runtime_sec": 3.397351708554197
+    },
+    "5. Multi-World Foundation v2 (0-GT, K=3)": {
+      "height_rmse_m": 0.46121588349342346,
+      "height_mae_m": 0.3532305359840393,
+      "normal_mae_deg": 3.0263729095458984,
+      "hf_corr_r": 0.020068357126177647,
+      "relight_psnr_db": 31.002786313541005,
+      "runtime_sec": 0.07099743746221066
+    },
+    "6. LunarSFS-Hybrid (MW-v2 + 45-step INR, K=3)": {
+      "height_rmse_m": 0.4217595309019089,
+      "height_mae_m": 0.3204062134027481,
+      "normal_mae_deg": 2.972837209701538,
+      "hf_corr_r": 0.47192054074859446,
+      "relight_psnr_db": 24.548432023586102,
+      "runtime_sec": 1.3523725420236588
+    },
+    "7. LunarSFS-Hybrid (K=1 Single-Orbit Ablation)": {
+      "height_rmse_m": 0.4226287603378296,
+      "height_mae_m": 0.320905402302742,
+      "normal_mae_deg": 3.0090924501419067,
+      "hf_corr_r": 0.47091240067918505,
+      "relight_psnr_db": 24.312433253645864,
+      "runtime_sec": 1.3475894164294004
+    }
+  }
+}
