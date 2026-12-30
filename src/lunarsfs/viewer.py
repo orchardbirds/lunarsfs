@@ -629,7 +629,11 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
   .g-pin.cat-atlas .g-dot {{ background: #34d399; }}
   .g-pin.cat-solar_atlas {{ border-color: rgba(192,132,252,0.85); }}
   .g-pin.cat-solar_atlas .g-dot {{ background: #c084fc; }}
+  .g-pin.cat-user_pin {{ border-color: rgba(251,113,133,0.95); background: rgba(45,14,24,0.92); color: #ffe4e6; }}
+  .g-pin.cat-user_pin .g-dot {{ background: #fb7185; box-shadow: 0 0 8px #fb7185; }}
   .g-pin.active .g-dot {{ background: #06101f; }}
+  .globe-stage.pin-mode {{ cursor: crosshair !important; border-color: rgba(251,113,133,0.75); box-shadow: inset 0 0 24px rgba(251,113,133,0.14); }}
+  .g-btn.pin-active {{ background: rgba(251,113,133,0.22); border-color: #fb7185; color: #ffe4e6; }}
   .globe-sidebar {{
     background: var(--panel2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px;
     display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
@@ -779,6 +783,9 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
         <button class="g-btn" id="gBtnNearside">0°E</button>
         <button class="g-btn" id="gBtnFarside">180°E</button>
         <button class="g-btn" id="gBtnSouthPole">Poles</button>
+        <span style="width:1px;height:18px;background:var(--border);margin:0 2px;"></span>
+        <button class="g-btn" id="gPinModeBtn" title="Toggle Pin Mode, click anywhere on the planet to stick a pin, then click the pin to load its 3D slab!">📍 Stick a Pin</button>
+        <button class="g-btn" id="gClearPinsBtn" style="display:none;">Clear Pins</button>
         <button class="g-btn" id="toggleGlobeBtn" style="display:none;">Hide Globe ▲</button>
       </div>
     </div>
@@ -789,9 +796,10 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
       </div>
       <div class="globe-sidebar">
         <div>
-          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:4px;">Selected Target / Ray-Sphere Click</div>
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:4px;">Selected Target / Stick-a-Pin</div>
           <div id="globeReadout" style="font-family:ui-monospace,monospace;font-size:12.5px;font-weight:700;color:#e6edf3;">-89.670°S, 129.780°E (South Pole PSR)</div>
-          <div id="globeSubReadout" style="font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.45;">Click any glowing pin on the globe to jump straight into its interactive 3D terrain, Split-Wipe, Cold-Traps, and Rover Simulator.</div>
+          <div id="globeSubReadout" style="font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.45;">Click any glowing pin to open its 3D terrain — or toggle <strong>📍 Stick a Pin</strong> to drop a pin anywhere on any of the 18 worlds!</div>
+          <button class="ml-btn" id="gOpenPinSlabBtn" style="display:none;margin-top:9px;width:100%;padding:7px 12px;font-size:12px;">🏔 Load 3D Slab at Selected Pin</button>
         </div>
         <div>
           <div style="font-size:10.8px;color:var(--muted);margin-bottom:4px;">Reconstruct this exact coordinate locally in ~2 s:</div>
@@ -807,6 +815,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
             <span><i style="background:#f6c453"></i>Multi-View Global</span>
             <span><i style="background:#34d399"></i>Artemis Atlas (<span id="atlasCount">0</span>)</span>
             <span><i style="background:#c084fc"></i>18-World Sweep (<span id="solarCount">0</span>)</span>
+            <span><i style="background:#fb7185"></i>Your Pins (<span id="userPinCount">0</span>)</span>
           </div>
         </div>
       </div>
@@ -3255,8 +3264,24 @@ void main() {{
     }};
     let activePlanet = "moon";
     const gTexMap = {{}};
+    const gImgMap = {{}};
     const gTexReady = {{}};
     const gTexLoading = {{}};
+    const PLANET_RADIUS_KM = {{
+      moon: 1737.4, mercury: 2439.7, mars: 3389.5, phobos: 11.27,
+      ceres: 469.7, vesta: 262.7, pluto: 1188.3, charon: 606.0,
+      europa: 1560.8, ganymede: 2634.1, callisto: 2410.3, io: 1821.6,
+      enceladus: 252.1, mimas: 198.2, iapetus: 734.5, rhea: 763.8, dione: 561.4, tethys: 531.1,
+    }};
+    // Future Hugging Face Dataset Cache / Space endpoints (leave empty for 100% serverless browser ONNX)
+    const HF_CACHE_BASE = "";
+    const HF_SPACE_API = "";
+    const userPins = [];
+    let pinMode = false;
+    let selectedPinTarget = null;
+    const gPinModeBtn = document.getElementById("gPinModeBtn");
+    const gClearPinsBtn = document.getElementById("gClearPinsBtn");
+    const gOpenPinSlabBtn = document.getElementById("gOpenPinSlabBtn");
 
     function ensurePlanetTexture(pkey) {{
       const pcfg = PLANET_CFG[pkey];
@@ -3265,7 +3290,9 @@ void main() {{
       const tx = gTexMap[pkey] || ggl.createTexture();
       gTexMap[pkey] = tx;
       const im = new Image();
+      im.crossOrigin = "anonymous";
       im.onload = () => {{
+        gImgMap[pkey] = im;
         ggl.bindTexture(ggl.TEXTURE_2D, tx);
         ggl.texImage2D(ggl.TEXTURE_2D, 0, ggl.RGBA, ggl.RGBA, ggl.UNSIGNED_BYTE, im);
         ggl.texParameteri(ggl.TEXTURE_2D, ggl.TEXTURE_MIN_FILTER, ggl.LINEAR);
@@ -3279,13 +3306,140 @@ void main() {{
     }}
     ensurePlanetTexture("moon");
 
+    function angDistDeg(lat1, lon1, lat2, lon2) {{
+      const dLat = lat1 - lat2;
+      let dLon = Math.abs((((lon1 - lon2) % 360) + 540) % 360 - 180);
+      const c = Math.cos(((lat1 + lat2) * 0.5) * Math.PI / 180.0);
+      return Math.hypot(dLat, dLon * Math.max(0.15, Math.abs(c)));
+    }}
+
+    function cropPlanetPatch96(pkey, latDeg, lonDeg) {{
+      const im = gImgMap[pkey];
+      if (!im || !im.naturalWidth) return null;
+      const N = 96;
+      const off = document.createElement("canvas");
+      off.width = im.naturalWidth;
+      off.height = im.naturalHeight;
+      const octx = off.getContext("2d");
+      octx.drawImage(im, 0, 0);
+      const full = octx.getImageData(0, 0, off.width, off.height).data;
+      const W = off.width, H = off.height;
+
+      // Smooth bilinear sub-pixel crop (~22 deg window, cos(lat) aspect preservation -> zero pixel stair-stepping!)
+      const latSpanDeg = 22.0;
+      const cosLat = Math.max(0.22, Math.cos(latDeg * Math.PI / 180.0));
+      const lonSpanDeg = Math.min(84.0, latSpanDeg / cosLat);
+      const luma = (pxi, pyi) => {{
+        const wx = ((pxi % W) + W) % W;
+        const wy = Math.max(0, Math.min(H - 1, pyi));
+        const offIdx = (wy * W + wx) * 4;
+        return (0.299 * full[offIdx] + 0.587 * full[offIdx + 1] + 0.114 * full[offIdx + 2]) / 255.0;
+      }};
+      const out = new Float32Array(N * N);
+      for (let r = 0; r < N; r++) {{
+        const fy = (r / (N - 1) - 0.5) * latSpanDeg;
+        const latR = Math.max(-89.2, Math.min(89.2, latDeg - fy));
+        const yf = ((90.0 - latR) / 180.0) * (H - 1);
+        const y0 = Math.floor(yf), y1 = Math.min(H - 1, y0 + 1), wy = yf - y0;
+        for (let c = 0; c < N; c++) {{
+          const fx = (c / (N - 1) - 0.5) * lonSpanDeg;
+          const lonC = (((lonDeg + fx) % 360.0) + 360.0) % 360.0;
+          const lon180 = lonC > 180.0 ? lonC - 360.0 : lonC;
+          const xf = ((lon180 + 180.0) / 360.0) * W;
+          const x0 = Math.floor(xf), x1 = x0 + 1, wx = xf - x0;
+          const v00 = luma(x0, y0), v01 = luma(x1, y0);
+          const v10 = luma(x0, y1), v11 = luma(x1, y1);
+          out[r * N + c] = (v00 * (1 - wx) + v01 * wx) * (1 - wy) + (v10 * (1 - wx) + v11 * wx) * wy;
+        }}
+      }}
+      const rKm = PLANET_RADIUS_KM[pkey] || 1737.4;
+      const windowM = (latSpanDeg * Math.PI / 180.0) * rKm * 1000.0;
+      const scaleM = windowM / N;
+      return {{ imgGray96: out, scaleM }};
+    }}
+
+    async function openPinnedCoordinate(pkey, latDeg, lonDeg, label) {{
+      const pName = (PLANET_CFG[pkey] || PLANET_CFG.moon).label;
+      const ns = latDeg >= 0 ? `${{latDeg.toFixed(2)}}°N` : `${{Math.abs(latDeg).toFixed(2)}}°S`;
+      const ew = `${{lonDeg.toFixed(2)}}°E`;
+      // Tier 1: Check nearby pre-computed high-res NASA / Atlas / 18-World tiles (< 1.5 deg)
+      let bestDecIdx = -1, bestDecDist = 1.5;
+      DECODED.forEach((s, idx) => {{
+        if ((s.body || "moon") !== pkey) return;
+        if ((s.key || "").startsWith("pin_")) return;
+        const d = angDistDeg(latDeg, lonDeg, s.latDeg, s.lonDeg);
+        if (d < bestDecDist) {{ bestDecDist = d; bestDecIdx = idx; }}
+      }});
+      if (bestDecIdx >= 0) {{
+        loadSite(bestDecIdx);
+        if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
+        return;
+      }}
+      const remotePool = pkey === "moon" ? atlasEntries.concat(solarEntries.filter(x => x.planet === "moon")) : solarEntries.filter(x => x.planet === pkey);
+      let bestRem = null, bestRemDist = 1.5;
+      for (const re of remotePool) {{
+        const d = angDistDeg(latDeg, lonDeg, re.lat_deg, re.lon_deg);
+        if (d < bestRemDist) {{ bestRemDist = d; bestRem = re; }}
+      }}
+      if (bestRem) {{
+        await loadRemoteAtlasEntry(bestRem, pName);
+        return;
+      }}
+      // Tier 2: Future Hugging Face Dataset Cache / Space API hook (instant meter-scale when configured!)
+      const pinKey = `pin_${{pkey}}_${{latDeg.toFixed(2)}}_${{lonDeg.toFixed(2)}}`;
+      if (HF_CACHE_BASE) {{
+        try {{
+          const r = await fetch(`${{HF_CACHE_BASE}}/${{pkey}}/${{pinKey}}.json`);
+          if (r.ok) {{
+            const raw = await r.json();
+            const dec = decodeSiteObj(raw);
+            let idx = DECODED.findIndex(x => x.key === dec.key);
+            if (idx >= 0) DECODED[idx] = dec; else {{ DECODED.push(dec); idx = DECODED.length - 1; }}
+            loadSite(idx);
+            if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
+            return;
+          }}
+        }} catch (_) {{}}
+      }}
+      // Tier 3: Instant In-Browser Multi-World Foundation v2 Neural SFS on real NASA global texture (~100 ms!)
+      if (typeof window._buildNeuralSlabFromGrayscale !== "function") {{
+        gSubReadout.textContent = "In-browser ML engine unavailable on this page.";
+        return;
+      }}
+      const patch = cropPlanetPatch96(pkey, latDeg, lonDeg);
+      if (!patch) {{
+        gSubReadout.textContent = `Waiting for ${{pName}} texture to finish loading — try clicking the pin again in 1 s.`;
+        return;
+      }}
+      gSubReadout.textContent = `🧠 Running Multi-World Foundation v2 Neural SFS on ${{pName}} (${{ns}}, ${{ew}})...`;
+      if (gOpenPinSlabBtn) gOpenPinSlabBtn.disabled = true;
+      try {{
+        await window._buildNeuralSlabFromGrayscale({{
+          imgGray96: patch.imgGray96,
+          planet: pkey,
+          latDeg,
+          lonDeg,
+          scaleM: patch.scaleM,
+          title: `📍 ${{pName}} · ${{label || (ns + ", " + ew)}}`,
+          key: pinKey,
+          sunAz: 255.0,
+          sunEl: 24.0,
+        }});
+        gSubReadout.textContent = `✓ Loaded live Neural 3D Slab at ${{pName}} (${{ns}}, ${{ew}})!`;
+      }} catch (err) {{
+        gSubReadout.textContent = `Neural SFS error: ${{err.message || err}}`;
+      }} finally {{
+        if (gOpenPinSlabBtn) gOpenPinSlabBtn.disabled = false;
+      }}
+    }}
+
     let solarEntries = [];
-    async function loadRemoteAtlasEntry(ae, labelPrefix) {{
+    async function loadRemoteAtlasEntry(ae, labelPrefix, switchToTerrain = true) {{
       let existing = DECODED.findIndex(x => x.key === ae.tile_id);
       if (existing >= 0) {{
         document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === existing));
         loadSite(existing);
-        if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
+        if (switchToTerrain && typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
         return;
       }}
       try {{
@@ -3311,7 +3465,7 @@ void main() {{
         }}
         document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === newIdx));
         loadSite(newIdx);
-        if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
+        if (switchToTerrain && typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
       }} catch (e) {{
         gSubReadout.textContent = `Failed to load tile: ${{e}}`;
       }}
@@ -3336,7 +3490,7 @@ void main() {{
         const firstSolar = solarEntries.find(x => x.planet === pkey);
         if (firstSolar) {{
           focusGlobe(firstSolar.lat_deg, firstSolar.lon_deg);
-          loadRemoteAtlasEntry(firstSolar, PLANET_CFG[pkey].label);
+          loadRemoteAtlasEntry(firstSolar, PLANET_CFG[pkey].label, false);
           return;
         }}
         const pc = PLANET_CFG[pkey];
@@ -3474,6 +3628,18 @@ void main() {{
         }});
       }});
 
+      userPins.forEach((up) => {{
+        if (up.planet !== activePlanet) return;
+        allPins.push({{
+          label: up.label,
+          lat: up.lat,
+          lon: up.lon,
+          cat: "user_pin",
+          active: DECODED[activeIdx] && DECODED[activeIdx].key === up.key,
+          onClick: () => openPinnedCoordinate(up.planet, up.lat, up.lon, up.shortCoord),
+        }});
+      }});
+
       const eyeNorm = norm3(gEye);
       for (const pin of allPins) {{
         const p = latLonToXYZ(pin.lat, pin.lon);
@@ -3584,15 +3750,73 @@ void main() {{
       if (!gMoved && e.target === gCanvas) {{
         const hit = pickGlobePoint(e.clientX, e.clientY);
         if (hit) {{
-          updateGlobeReadout(
-            hit.lat, hit.lon, null,
-            `Any coordinate on ${{(PLANET_CFG[activePlanet]||PLANET_CFG.moon).label}} can be streamed & reconstructed on demand in ~2 s via Multi-View Global SFS!`,
-            activePlanet === "moon" && hit.lat <= -80 ? "auto" : "global",
-            activePlanet
-          );
+          const pName = (PLANET_CFG[activePlanet] || PLANET_CFG.moon).label;
+          const ns = hit.lat >= 0 ? `${{hit.lat.toFixed(1)}}°N` : `${{Math.abs(hit.lat).toFixed(1)}}°S`;
+          const ew = `${{hit.lon.toFixed(1)}}°E`;
+          const shortCoord = `${{ns}}, ${{ew}}`;
+          selectedPinTarget = {{ planet: activePlanet, lat: hit.lat, lon: hit.lon, shortCoord }};
+          if (gOpenPinSlabBtn) {{
+            gOpenPinSlabBtn.style.display = "block";
+            gOpenPinSlabBtn.textContent = `🏔 Load 3D Slab at ${{pName}} (${{shortCoord}})`;
+          }}
+          if (pinMode) {{
+            const pinKey = `pin_${{activePlanet}}_${{hit.lat.toFixed(2)}}_${{hit.lon.toFixed(2)}}`;
+            userPins.push({{
+              key: pinKey,
+              planet: activePlanet,
+              lat: hit.lat,
+              lon: hit.lon,
+              shortCoord,
+              label: `📍 ${{shortCoord}}`,
+            }});
+            const cntEl = document.getElementById("userPinCount");
+            if (cntEl) cntEl.textContent = String(userPins.length);
+            if (gClearPinsBtn) gClearPinsBtn.style.display = "inline-block";
+            updateGlobeReadout(
+              hit.lat, hit.lon, `Pinned: ${{pName}} (${{shortCoord}})`,
+              `Pin stuck! Click your new pink pin on the globe (or click "Load 3D Slab" below) to generate its live 3D terrain slab.`,
+              activePlanet === "moon" && hit.lat <= -80 ? "auto" : "global",
+              activePlanet
+            );
+            renderGlobe();
+          }} else {{
+            updateGlobeReadout(
+              hit.lat, hit.lon, null,
+              `Click "Load 3D Slab" below for instant in-browser Neural SFS, or toggle 📍 Stick a Pin to drop custom pins on ${{pName}}.`,
+              activePlanet === "moon" && hit.lat <= -80 ? "auto" : "global",
+              activePlanet
+            );
+          }}
         }}
       }}
     }});
+
+    if (gPinModeBtn) {{
+      gPinModeBtn.addEventListener("click", () => {{
+        pinMode = !pinMode;
+        gPinModeBtn.classList.toggle("pin-active", pinMode);
+        gPinModeBtn.textContent = pinMode ? "📍 Pin Mode: ON" : "📍 Stick a Pin";
+        gStage.classList.toggle("pin-mode", pinMode);
+        gSubReadout.textContent = pinMode
+          ? "Pin Mode ON — click anywhere on the planet to stick a pin, then click the pin to load its 3D slab!"
+          : "Click any glowing pin to open its 3D terrain — or toggle 📍 Stick a Pin to drop custom pins.";
+      }});
+    }}
+    if (gClearPinsBtn) {{
+      gClearPinsBtn.addEventListener("click", () => {{
+        userPins.length = 0;
+        const cntEl = document.getElementById("userPinCount");
+        if (cntEl) cntEl.textContent = "0";
+        gClearPinsBtn.style.display = "none";
+        renderGlobe();
+      }});
+    }}
+    if (gOpenPinSlabBtn) {{
+      gOpenPinSlabBtn.addEventListener("click", () => {{
+        if (!selectedPinTarget) return;
+        openPinnedCoordinate(selectedPinTarget.planet, selectedPinTarget.lat, selectedPinTarget.lon, selectedPinTarget.shortCoord);
+      }});
+    }}
 
     document.getElementById("gPlanetMoon").addEventListener("click", () => setGlobePlanet("moon", true));
     document.getElementById("gPlanetMercury").addEventListener("click", () => setGlobePlanet("mercury", true));
@@ -4126,6 +4350,141 @@ if (ML_LAB_ENABLED) {{
       if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
       window.scrollTo({{ top: 0, behavior: "smooth" }});
     }});
+
+    // Shared in-browser Multi-World Foundation v2 Neural SFS slab builder for Globe "Stick a Pin"
+    const PLANET_TEMP_K = {{
+      moon: 365, mercury: 610, mars: 265, phobos: 250, ceres: 215, vesta: 235,
+      pluto: 48, charon: 52, europa: 112, ganymede: 128, callisto: 138, io: 145,
+      enceladus: 76, mimas: 82, iapetus: 108, rhea: 88, dione: 85, tethys: 84,
+    }};
+    window._buildNeuralSlabFromGrayscale = async function(opts) {{
+      const sess = await ensureSession();
+      const body = opts.planet || "moon";
+      const scale = Math.max(1.0, opts.scaleM || 2000.0);
+      const bondAlb = PLANET_BOND_ALB[body] || 0.14;
+      const plane = M * M;
+      const hPrior = new Float32Array(plane); // Flat regional prior
+      const sv = sunVecFromAzEl(opts.sunAz || 255.0, opts.sunEl || 24.0);
+
+      // Normalize real NASA global orbital crop to median 0.14 reflectance
+      const raw = opts.imgGray96;
+      const imgNorm = new Float32Array(plane);
+      const medRaw = Math.max(0.02, medianOf(raw));
+      for (let i = 0; i < plane; i++) {{
+        imgNorm[i] = Math.max(0.02, Math.min(0.42, raw[i] * (0.14 / medRaw)));
+      }}
+
+      const nrmP = computeNormalsAndSlope(hPrior, M, scale);
+      const flatAlb = new Float32Array(plane).fill(0.14);
+      const rPrior = renderLunarLambertJS(nrmP, flatAlb, sv, M);
+      const medI = Math.max(1e-4, medianOf(imgNorm));
+      const medR = Math.max(1e-4, medianOf(rPrior));
+      const xData = new Float32Array(7 * plane);
+      for (let i = 0; i < plane; i++) {{
+        const iRel = Math.max(-1.5, Math.min(2.5, imgNorm[i] / medI - 1.0));
+        const rRel = Math.max(-1.5, Math.min(2.5, rPrior[i] / medR - 1.0));
+        xData[0 * plane + i] = iRel;
+        xData[1 * plane + i] = rRel;
+        xData[2 * plane + i] = Math.max(-2.5, Math.min(2.5, iRel - rRel));
+        xData[3 * plane + i] = sv[0];
+        xData[4 * plane + i] = sv[1];
+        xData[5 * plane + i] = sv[2];
+        xData[6 * plane + i] = nrmP.slope[i];
+      }}
+
+      await new Promise(r => setTimeout(r, 10));
+      const t0 = performance.now();
+      const tensor = new ort.Tensor("float32", xData, [1, 7, M, M]);
+      const outputs = await sess.run({{ x_in: tensor }});
+      const elapsedMs = performance.now() - t0;
+      const pred = outputs.pred_dz_da_sigma.data;
+
+      const hPred = new Float32Array(plane);
+      const aPred = new Float32Array(plane);
+      const sPred = new Float32Array(plane);
+      const invRatio = bondAlb / 0.14;
+      let hMin = 1e9, hMax = -1e9, hSum = 0, aMin = 1e9, aMax = -1e9, uMin = 1e9, uMax = -1e9, dzSq = 0, sigSum = 0;
+      for (let i = 0; i < plane; i++) {{
+        const dz = pred[0 * plane + i] * scale;
+        const da = pred[1 * plane + i];
+        const sg = pred[2 * plane + i] * scale;
+        hPred[i] = dz;
+        aPred[i] = Math.max(0.02, Math.min(0.95, (0.14 + da) * invRatio));
+        sPred[i] = sg;
+        hSum += dz; dzSq += dz * dz; sigSum += sg;
+        if (dz < hMin) hMin = dz; if (dz > hMax) hMax = dz;
+        if (aPred[i] < aMin) aMin = aPred[i]; if (aPred[i] > aMax) aMax = aPred[i];
+        if (sg < uMin) uMin = sg; if (sg > uMax) uMax = sg;
+      }}
+      const nrm = computeNormalsAndSlope(hPred, M, scale);
+      const hzArr = new Float32Array(plane);
+      const baseT = (PLANET_TEMP_K[body] || 220) * Math.max(0.55, Math.pow(Math.cos((opts.latDeg || 0) * Math.PI / 180.0), 0.25));
+      const tArr = new Float32Array(plane);
+      const dArr = new Float32Array(plane).fill(body === "moon" ? 0.5 : 0.85);
+      let tMin = 1e9, tMax = -1e9;
+      for (let i = 0; i < plane; i++) {{
+        hzArr[i] = Math.atan(nrm.slope[i]) * 180.0 / Math.PI;
+        const tv = Math.max(35, baseT - 0.35 * hzArr[i] + 8.0 * nrm.ny[i]);
+        tArr[i] = tv;
+        if (tv < tMin) tMin = tv; if (tv > tMax) tMax = tv;
+      }}
+      const dzRms = Math.sqrt(dzSq / plane);
+      const sigMean = sigSum / plane;
+      const scaleStr = scale >= 1000 ? `${{(scale / 1000).toFixed(2)}} km/px` : `${{scale.toFixed(0)}} m/px`;
+      const pinSite = {{
+        key: opts.key || `pin_${{body}}`,
+        title: opts.title || `📍 ${{body.toUpperCase()}} Custom Pin`,
+        badge: `Live In-Browser Neural SFS · ${{elapsedMs.toFixed(0)}} ms`,
+        body,
+        category: "user_pin",
+        description: `Live 3D slab reconstructed in ${{elapsedMs.toFixed(0)}} ms right inside your browser by Multi-World Foundation v2 (ONNX WASM) from real NASA/USGS ${{body.toUpperCase()}} global orbital imagery (${{scaleStr}}, zero server!). Run lunarsfs reconstruct locally for meter-scale PDS tiles.`,
+        metricsLine: `Pinned Neural SFS · ${{elapsedMs.toFixed(0)}} ms · Scale ${{scaleStr}} · Relief RMS ${{dzRms.toFixed(0)}} m · σ_z ${{sigMean.toFixed(0)}} m`,
+        priorLabel: "Flat Regional Prior",
+        isPsr: false,
+        latDeg: opts.latDeg,
+        lonDeg: opts.lonDeg,
+        defaultAz: opts.sunAz || 255.0,
+        defaultEl: opts.sunEl || 24.0,
+        defaultExag: 2.2,
+        landmarks: [],
+        roverMission: {{ start: [scale * 16, scale * 76], goal: [scale * 78, scale * 20], max_slope_deg: 15.0 }},
+        H: M, W: M, pixelScale: scale,
+        h: {{ min: hMin, max: Math.max(hMax, hMin + 1) }},
+        a: {{ min: aMin, max: Math.max(aMax, aMin + 0.02) }},
+        u: {{ min: uMin, max: Math.max(uMax, uMin + 1) }},
+        hz: {{ min: 0, max: 45 }},
+        p: {{ min: hMin, max: Math.max(hMax, hMin + 1) }},
+        t: {{ min: tMin, max: Math.max(tMax, tMin + 1) }},
+        d: {{ min: 0, max: 1 }},
+        hArr: hPred, hMean: hSum / plane,
+        aArr: aPred, uArr: sPred, hzArr, pArr: hPrior, tArr, dArr,
+        solarArr: null, solarElDeg: -1,
+      }};
+      let idx = DECODED.findIndex(x => x.key === pinSite.key);
+      if (idx >= 0) DECODED[idx] = pinSite;
+      else {{
+        DECODED.push(pinSite);
+        idx = DECODED.length - 1;
+        const pillsEl = document.getElementById("sitePills");
+        if (pillsEl) {{
+          const b = document.createElement("button");
+          b.className = "site-pill";
+          b.dataset.idx = String(idx);
+          b.textContent = pinSite.title;
+          b.addEventListener("click", () => {{
+            document.querySelectorAll(".site-pill").forEach(el => el.classList.remove("active"));
+            b.classList.add("active");
+            loadSite(idx);
+          }});
+          pillsEl.appendChild(b);
+        }}
+      }}
+      loadSite(idx);
+      if (!splitEnabled) {{ splitEnabled = true; updateSplitVisuals(); render(); }}
+      if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
+      window.scrollTo({{ top: 0, behavior: "smooth" }});
+      return pinSite;
+    }};
   }})();
 }}
 </script>
