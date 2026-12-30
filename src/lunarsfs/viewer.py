@@ -261,29 +261,31 @@ def export_multisite_demo(
     footer_html = ""
     if show_showcase_footer:
         footer_html = """
-  <div class="cards">
-    <div class="card">
-      <h3>Real NASA ShadowCam PSR</h3>
-      <p>Full-diameter 1+2-bounce macro-wall radiosity recovers 2 m/px craters across 1 km² of Shackleton Crater's 100% permanently shadowed floor (HF r: 0.38 → 0.73, +92%).</p>
+  <details class="more-drawer">
+    <summary>▸ Quick Start (<code>pip install lunarsfs</code>) · Scientific Highlights · NeurIPS Preprint</summary>
+    <div class="cards" style="margin-top:14px;">
+      <div class="card">
+        <h3>Real NASA ShadowCam PSR</h3>
+        <p>Full-diameter 1+2-bounce macro-wall radiosity recovers 2 m/px craters across 1 km² of Shackleton Crater's 100% permanently shadowed floor (HF r: 0.38 → 0.73, +92%).</p>
+      </div>
+      <div class="card">
+        <h3>Sub-Meter Ice Cold-Traps</h3>
+        <p>Coupled shortwave + warm-wall thermal IR equilibrium maps peak temperatures T_max(x,y), Hertz–Knudsen H₂O sublimation rates, and &lt;110 K surface water-ice cold traps.</p>
+      </div>
+      <div class="card">
+        <h3>Artemis Rover Mission Sim</h3>
+        <p>Uncertainty-aware A* routes with +2σ slope margins, VIPER/LTV battery &amp; thermal cold-soak budgets, and Direct-to-Earth (DTE) radio line-of-sight across lunar libration.</p>
+      </div>
+      <div class="card">
+        <h3>Multi-World Foundation ML</h3>
+        <p>1.03M-param self-supervised SolarConditionedUNet trained across 7 Solar System worlds (zero ground-truth DEMs) runs live in browser WASM (&lt;1 µm parity vs PyTorch).</p>
+      </div>
     </div>
-    <div class="card">
-      <h3>Sub-Meter Ice Cold-Traps</h3>
-      <p>Coupled shortwave + warm-wall thermal IR equilibrium maps peak temperatures T_max(x,y), Hertz–Knudsen H₂O sublimation rates, and &lt;110 K surface water-ice cold traps.</p>
-    </div>
-    <div class="card">
-      <h3>Artemis Rover Mission Sim</h3>
-      <p>Uncertainty-aware A* routes with +2σ slope margins, VIPER/LTV battery &amp; thermal cold-soak budgets, and Direct-to-Earth (DTE) radio line-of-sight across lunar libration.</p>
-    </div>
-    <div class="card">
-      <h3>Live 3D Split-Screen Wipe</h3>
-      <p>Toggle <strong>Split Wipe</strong> to drag a live divider right across the 3D terrain mesh—comparing coarse NASA LOLA geometry directly against sub-meter LunarSFS relief.</p>
-    </div>
-  </div>
-
-  <pre><code>pip install lunarsfs
-lunarsfs app                                       # Launch local LunarSFS Studio ("Click Any Spot on the Moon")
+    <pre><code>pip install lunarsfs
+lunarsfs app                                       # Launch local LunarSFS Studio ("Click Any Spot on 18 Worlds")
 lunarsfs reconstruct --lat -89.45 --lon 222.70     # Any lunar coordinate (auto LROC NAC or ShadowCam!)
-lunarsfs shadowcam                                 # Real NASA ShadowCam Shackleton Crater PSR (2 m/px)</code></pre>"""
+lunarsfs shadowcam                                 # Real NASA ShadowCam Shackleton Crater PSR (2 m/px)</code></pre>
+  </details>"""
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -309,25 +311,82 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
     backdrop-filter: blur(12px); position: sticky; top: 0; z-index: 20;
   }}
   .header-inner {{
-    max-width: 1360px; margin: 0 auto; padding: 13px 22px;
+    max-width: 1380px; margin: 0 auto; padding: 10px 22px;
     display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
   }}
-  .brand {{ display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }}
-  .brand h1 {{ margin: 0; font-size: 19px; letter-spacing: 0.3px; }}
-  .brand p {{ margin: 2px 0 0; font-size: 12.2px; color: var(--muted); }}
+  .brand {{ display: flex; align-items: center; gap: 10px; }}
+  .brand h1 {{ margin: 0; font-size: 17.5px; letter-spacing: 0.25px; background: linear-gradient(90deg, #f8fafc, #9ecbff); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }}
+  .brand p {{ margin: 1px 0 0; font-size: 11.4px; color: var(--muted); }}
+  .main-tabs {{
+    display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px;
+    background: #090e18; border: 1px solid var(--border);
+  }}
+  .main-tab {{
+    background: transparent; color: var(--muted); border: 1px solid transparent;
+    border-radius: 8px; padding: 6.5px 14px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: 0.15s ease; display: inline-flex; align-items: center; gap: 6px;
+  }}
+  .main-tab:hover {{ color: #fff; background: rgba(255,255,255,0.04); }}
+  .main-tab.active {{
+    background: rgba(88, 166, 255, 0.18); border-color: rgba(88, 166, 255, 0.65); color: #e0f2fe;
+    box-shadow: 0 2px 10px rgba(56, 189, 248, 0.18);
+  }}
+  .main-tab.ml-tab.active {{
+    background: rgba(168, 85, 247, 0.22); border-color: rgba(192, 132, 252, 0.72); color: #f3e8ff;
+    box-shadow: 0 2px 12px rgba(168, 85, 247, 0.25);
+  }}
+  .header-links {{ display: flex; align-items: center; gap: 7px; }}
   .gh-link {{
-    font-size: 12px; color: #9ecbff; text-decoration: none; border: 1px solid var(--border);
-    padding: 5px 11px; border-radius: 99px; background: #151e2e; transition: 0.15s;
+    font-size: 11.6px; color: #9ecbff; text-decoration: none; border: 1px solid var(--border);
+    padding: 5px 10px; border-radius: 99px; background: #131b2b; transition: 0.15s;
   }}
   .gh-link:hover {{ border-color: var(--accent); color: #fff; }}
-  .pills {{ display: flex; gap: 7px; flex-wrap: wrap; }}
+  .tab-hidden {{ display: none !important; }}
+  .site-bar {{
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 12px; padding: 8px 12px; border-radius: 12px;
+    background: rgba(16, 22, 34, 0.78); border: 1px solid var(--border);
+  }}
+  .site-bar-left {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
+  .site-select {{
+    background: #0b111e; color: #f1f5f9; border: 1px solid rgba(88, 166, 255, 0.45);
+    border-radius: 8px; padding: 6px 10px; font-size: 12.6px; font-weight: 600; cursor: pointer; max-width: 340px;
+  }}
+  .feat-chip {{
+    background: #141d2e; color: #cbd5e1; border: 1px solid var(--border);
+    border-radius: 99px; padding: 4.5px 10px; font-size: 11.4px; font-weight: 600; cursor: pointer; transition: 0.15s;
+  }}
+  .feat-chip:hover {{ border-color: var(--accent); color: #fff; }}
+  .feat-chip.active {{ background: rgba(88, 166, 255, 0.2); border-color: var(--accent); color: #9ecbff; }}
+  .insp-tabs {{
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px;
+    background: #090e18; border: 1px solid var(--border); border-radius: 10px;
+  }}
+  .insp-tab {{
+    background: transparent; color: var(--muted); border: 1px solid transparent;
+    border-radius: 7px; padding: 6px 6px; font-size: 11.5px; font-weight: 600; cursor: pointer; transition: 0.15s;
+  }}
+  .insp-tab:hover {{ color: #e2e8f0; }}
+  .insp-tab.active {{ background: #182336; border-color: rgba(88, 166, 255, 0.55); color: #e0f2fe; }}
+  .insp-pane {{ display: none; flex-direction: column; gap: 10px; }}
+  .insp-pane.active {{ display: flex; }}
+  .more-drawer {{
+    margin-top: 22px; background: rgba(16, 22, 34, 0.72); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 16px;
+  }}
+  .more-drawer summary {{
+    cursor: pointer; font-size: 12.6px; font-weight: 600; color: #9ecbff; list-style: none;
+    user-select: none;
+  }}
+  .more-drawer summary::-webkit-details-marker {{ display: none; }}
+  .pills {{ display: flex; flex-direction: column; gap: 5px; max-height: 290px; overflow-y: auto; padding-right: 2px; }}
   .site-pill {{
-    background: #172030; color: var(--text); border: 1px solid var(--border);
-    border-radius: 99px; padding: 6.5px 13px; font-size: 12.2px; cursor: pointer; transition: 0.15s;
+    background: #141c2b; color: var(--text); border: 1px solid var(--border); text-align: left;
+    border-radius: 8px; padding: 6.5px 10px; font-size: 11.8px; cursor: pointer; transition: 0.15s;
   }}
   .site-pill:hover {{ border-color: var(--accent); }}
   .site-pill.active {{ background: var(--accent); color: #07101d; border-color: var(--accent); font-weight: 600; }}
-  .wrap {{ max-width: 1360px; margin: 0 auto; padding: 18px 22px 44px; }}
+  .wrap {{ max-width: 1380px; margin: 0 auto; padding: 16px 22px 36px; }}
   .site-banner {{
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
     margin-bottom: 14px;
@@ -547,7 +606,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
   }}
   @media (max-width: 860px) {{ .globe-body {{ grid-template-columns: 1fr; }} }}
   .globe-stage {{
-    position: relative; width: 100%; height: 310px; border-radius: 11px; overflow: hidden;
+    position: relative; width: 100%; height: 470px; border-radius: 11px; overflow: hidden;
     background: radial-gradient(circle at 50% 45%, #11192a 0%, #05080f 75%);
     border: 1px solid var(--border); cursor: grab;
   }}
@@ -581,7 +640,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
   .globe-cmd {{
     background: #070b12; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.2px; color: #7dd3fc;
-    word-break: break-all;
+    word-break: normal; overflow-wrap: break-word;
   }}
   .mw-row {{ display: flex; gap: 6px; flex-wrap: wrap; }}
   .globe-showcase.collapsed .globe-body {{ display: none; }}
@@ -662,22 +721,28 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
   <div class="header-inner">
     <div class="brand">
       <div>
-        <h1>{page_title}</h1>
-        <p>{page_subtitle}</p>
+        <h1>LunarSFS</h1>
+        <p>Turn Planetary Shadows into 3D</p>
       </div>
-      <a class="gh-link" href="https://github.com/orchardbirds/lunarsfs" target="_blank" rel="noopener">GitHub ↗</a>
-      <a class="gh-link" href="https://pypi.org/project/lunarsfs/" target="_blank" rel="noopener">PyPI v0.7.0 ↗</a>
-      {"" if not enable_ml_lab else '<a class="gh-link" href="#mlLabSection" style="border-color:rgba(192,132,252,0.65);color:#e9d5ff;">🧠 Live ML Lab ↓</a>'}
     </div>
-    {site_pills_block}
+    <nav class="main-tabs" id="mainTabs" aria-label="Workspace Switcher">
+      <button class="main-tab active" data-ws="terrain" id="tabBtnTerrain">🏔 3D Terrain</button>
+      {"" if not enable_globe else '<button class="main-tab" data-ws="globe" id="tabBtnGlobe">🌐 18-World Globe</button>'}
+      {"" if not enable_ml_lab else '<button class="main-tab ml-tab" data-ws="ml" id="tabBtnMl">🧠 Live ML Lab</button>'}
+    </nav>
+    <div class="header-links">
+      <a class="gh-link" href="https://github.com/orchardbirds/lunarsfs/blob/main/paper/neurips_lunarsfs_bench.pdf" target="_blank" rel="noopener">Paper ↗</a>
+      <a class="gh-link" href="https://github.com/orchardbirds/lunarsfs" target="_blank" rel="noopener">GitHub ↗</a>
+      <a class="gh-link" href="https://pypi.org/project/lunarsfs/" target="_blank" rel="noopener">v0.8.0 ↗</a>
+    </div>
   </div>
 </header>
 
 <div class="wrap">
   {"" if not enable_globe else f'''
-  <section class="globe-showcase" id="globeShowcase">
+  <section class="globe-showcase tab-hidden" id="globeShowcase">
     <div class="globe-head">
-      <h2>🌐 18-World 3D Solar System Globe <span style="font-size:11.5px;font-weight:500;color:var(--muted);">Moon · Mercury · Mars · Ceres · Vesta · Pluto · Europa · Enceladus + 10 Moons · Drag 360° · Click any pin</span></h2>
+      <h2>🌐 18-World 3D Solar System Globe <span style="font-size:11.5px;font-weight:500;color:var(--muted);">Drag 360° · Click any pin to open its 3D terrain</span></h2>
       <div class="globe-controls">
         <button class="g-btn active" id="gPlanetMoon">🌕 Moon</button>
         <button class="g-btn" id="gPlanetMercury">☿ Mercury</button>
@@ -714,7 +779,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
         <button class="g-btn" id="gBtnNearside">0°E</button>
         <button class="g-btn" id="gBtnFarside">180°E</button>
         <button class="g-btn" id="gBtnSouthPole">Poles</button>
-        <button class="g-btn" id="toggleGlobeBtn">Hide Globe ▲</button>
+        <button class="g-btn" id="toggleGlobeBtn" style="display:none;">Hide Globe ▲</button>
       </div>
     </div>
     <div class="globe-body">
@@ -726,14 +791,14 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
         <div>
           <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:4px;">Selected Target / Ray-Sphere Click</div>
           <div id="globeReadout" style="font-family:ui-monospace,monospace;font-size:12.5px;font-weight:700;color:#e6edf3;">-89.670°S, 129.780°E (South Pole PSR)</div>
-          <div id="globeSubReadout" style="font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.45;">Click any glowing pin on the Moon to jump straight into its 3D WebGL2 terrain, Split-Wipe, Cold-Traps, and Rover Mission Simulator below.</div>
+          <div id="globeSubReadout" style="font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.45;">Click any glowing pin on the globe to jump straight into its interactive 3D terrain, Split-Wipe, Cold-Traps, and Rover Simulator.</div>
         </div>
         <div>
-          <div style="font-size:10.8px;color:var(--muted);margin-bottom:4px;">Reconstruct this exact coordinate locally in ~2 s (Multi-View Whole Moon):</div>
+          <div style="font-size:10.8px;color:var(--muted);margin-bottom:4px;">Reconstruct this exact coordinate locally in ~2 s:</div>
           <div class="globe-cmd" id="globeCliCmd">lunarsfs reconstruct --lat -89.670 --lon 129.780 --mode auto</div>
         </div>
         <div id="multiWorldBar" style="display:none;">
-          <div style="font-size:10.8px;color:var(--muted);margin-bottom:5px;">🪐 Multi-World Planetary Demos (Mercury · Mars):</div>
+          <div style="font-size:10.8px;color:var(--muted);margin-bottom:5px;">🪐 Featured Planetary Terrains:</div>
           <div class="mw-row" id="multiWorldBtns"></div>
         </div>
         <div>
@@ -748,12 +813,19 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
     </div>
   </section>
   '''}
-  <div class="site-banner">
-    <div>
-      <h2 id="siteTitle"></h2>
-      <div class="sub" id="siteDesc"></div>
+  <section id="wsTerrain">
+  <div class="site-bar">
+    <div class="site-bar-left">
+      <select class="site-select" id="siteQuickSelect" aria-label="Choose Planetary Site"></select>
+      <div id="featuredChips" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
     </div>
     <div class="metrics-chip" id="siteMetrics"></div>
+  </div>
+  <div class="site-banner" style="margin-bottom:10px;">
+    <div>
+      <h2 id="siteTitle" style="font-size:15.5px;"></h2>
+      <div class="sub" id="siteDesc" style="font-size:12.4px;"></div>
+    </div>
   </div>
 
   <div class="grid">
@@ -773,7 +845,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
             <div class="split-handle" id="splitHandle" title="Drag to compare LOLA Prior vs LunarSFS 3D">⇄</div>
           </div>
           <div class="pin-layer" id="pinLayer"></div>
-          <div class="hud-hint" id="hudHint">Drag to orbit 3D · Scroll to zoom · Shift+drag to pan · Toggle Split Wipe to compare LOLA vs 3D</div>
+          <div class="hud-hint" id="hudHint">Drag to orbit 3D · Scroll to zoom · Shift+drag to pan · Try Split Wipe ⇄</div>
           <div class="landmark-callout" id="lmCallout">
             <h4 id="lmTitle"></h4>
             <p id="lmDetail"></p>
@@ -806,110 +878,127 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
     </div>
 
     <aside class="controls">
-      <div class="row-2">
-        <button class="ctrl-btn active" id="view3dBtn">3D Orbit View</button>
-        <button class="ctrl-btn" id="view2dBtn">2D Top-Down</button>
-      </div>
-      <button class="ctrl-btn" id="splitWipeBtn">⇄ Split Wipe: LOLA | LunarSFS 3D</button>
-
-      <div class="ctrl-group">
-        <label><span>Sun Azimuth (0°=N, 90°=E)</span><strong id="azVal">136°</strong></label>
-        <input id="azSlider" type="range" min="0" max="360" step="0.5" value="136" />
-      </div>
-      <div class="ctrl-group">
-        <label><span>Sun Elevation (Above Horizon)</span><strong id="elVal">20°</strong></label>
-        <input id="elSlider" type="range" min="2" max="75" step="0.5" value="20" />
-      </div>
-      <div class="ctrl-group">
-        <label><span>Vertical Exaggeration</span><strong id="exagVal">1.8×</strong></label>
-        <input id="exagSlider" type="range" min="0.5" max="4.0" step="0.1" value="1.8" />
+      <div class="insp-tabs" id="inspTabs">
+        <button class="insp-tab active" data-pane="explore">☀ Explore</button>
+        <button class="insp-tab" data-pane="rover">🚗 Rover</button>
+        <button class="insp-tab" data-pane="sites">📍 Sites</button>
       </div>
 
-      <div class="ctrl-group">
-        <label><span>Display Layer</span></label>
-        <div class="mode-grid">
-          <button class="ctrl-btn mode-btn active" data-mode="0">Lunar Relight</button>
-          <button class="ctrl-btn mode-btn" data-mode="1">Elevation</button>
-          <button class="ctrl-btn mode-btn" data-mode="2">Albedo</button>
-          <button class="ctrl-btn mode-btn" data-mode="3">Uncertainty σ_z</button>
-          <button class="ctrl-btn mode-btn" data-mode="4">Artemis Hazards</button>
-          <button class="ctrl-btn mode-btn" data-mode="5">☀ Lunar Day Vis %</button>
-          <button class="ctrl-btn mode-btn" data-mode="6">❄ Ice Cold-Traps</button>
-          <button class="ctrl-btn mode-btn" data-mode="7">📡 Earth Comms DTE</button>
+      <div class="insp-pane active" id="pane-explore">
+        <div class="row-2">
+          <button class="ctrl-btn active" id="view3dBtn">3D Orbit View</button>
+          <button class="ctrl-btn" id="view2dBtn">2D Top-Down</button>
         </div>
-      </div>
+        <button class="ctrl-btn" id="splitWipeBtn" style="border-color:rgba(56,189,248,0.55);color:#bae6fd;">⇄ Split Wipe: LOLA | LunarSFS 3D</button>
 
-      <div class="section-box">
-        <div class="section-title">
-          <span>Artemis Mission Ops Clock (UTC)</span>
-          <span id="evaEarthBadge" style="font-size:10px; font-weight:700; color:#4ade80;">READY</span>
-        </div>
-        <div class="row-2" style="align-items:center;">
-          <input id="evaDateInput" type="date" value="2027-09-15" style="background:#141c2b; color:#e9eff8; border:1px solid #222e44; border-radius:7px; padding:5px 7px; font-size:11.3px; width:100%;" />
-          <button class="ctrl-btn" id="playEvaBtn">▶ Play 7-Day EVA</button>
+        <div class="ctrl-group">
+          <label><span>Sun Azimuth (0°=N, 90°=E)</span><strong id="azVal">136°</strong></label>
+          <input id="azSlider" type="range" min="0" max="360" step="0.5" value="136" />
         </div>
         <div class="ctrl-group">
-          <label><span id="evaClockUtc">2027-09-15 00:00 UTC</span><strong id="evaHourVal">T+0h</strong></label>
-          <input id="evaHourSlider" type="range" min="0" max="168" step="1" value="0" />
-        </div>
-        <div id="evaEphemLine" style="font-family: ui-monospace, monospace; font-size:10.6px; color:#9ecbff; line-height:1.45;">
-          Pick date or scrub 7-day EVA clock for real Sun &amp; Earth ephemeris
-        </div>
-      </div>
-
-      <div class="section-box">
-        <div class="section-title">
-          <span>Artemis Rover Simulator (A*)</span>
-          <span id="routeStepHint" style="font-size:10.5px; color:#94a3b8; text-transform:none;">Ready</span>
-        </div>
-        <div class="row-2">
-          <button class="ctrl-btn" id="routePickBtn">Plot Start → Goal</button>
-          <button class="ctrl-btn" id="driveRoverBtn">▶ Drive Rover</button>
-        </div>
-        <div class="row-2">
-          <button class="ctrl-btn" id="presetRouteBtn">Demo Traverse</button>
-          <button class="ctrl-btn" id="loopRouteBtn">↺ Sample Loop</button>
-        </div>
-        <div class="row-2">
-          <button class="ctrl-btn" id="clearRouteBtn">Clear Route</button>
-          <button class="ctrl-btn" id="artemisWindowBtn">Artemis III Date</button>
+          <label><span>Sun Elevation (Above Horizon)</span><strong id="elVal">20°</strong></label>
+          <input id="elSlider" type="range" min="2" max="75" step="0.5" value="20" />
         </div>
         <div class="ctrl-group">
-          <label><span>Max Rover Slope Limit</span><strong id="maxSlopeVal">15.0°</strong></label>
-          <input id="maxSlopeSlider" type="range" min="8" max="25" step="0.5" value="15" />
+          <label><span>Vertical Exaggeration</span><strong id="exagVal">1.8×</strong></label>
+          <input id="exagSlider" type="range" min="0.5" max="4.0" step="0.1" value="1.8" />
         </div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:2px;">
-          <button class="ctrl-btn" id="exportGeojsonBtn" title="Download RFC 7946 GeoJSON traverse + waypoints for QGIS">⬇ GeoJSON</button>
-          <button class="ctrl-btn" id="exportGpxBtn" title="Download GPX 1.1 mission track + telemetry">⬇ GPX</button>
-          <button class="ctrl-btn" id="exportCsvBtn" title="Download waypoint telemetry CSV table">⬇ CSV</button>
+
+        <div class="ctrl-group">
+          <label><span>Display Layer</span></label>
+          <div class="mode-grid">
+            <button class="ctrl-btn mode-btn active" data-mode="0">Lunar Relight</button>
+            <button class="ctrl-btn mode-btn" data-mode="1">Elevation</button>
+            <button class="ctrl-btn mode-btn" data-mode="2">Albedo</button>
+            <button class="ctrl-btn mode-btn" data-mode="3">Uncertainty σ_z</button>
+            <button class="ctrl-btn mode-btn" data-mode="4">Artemis Hazards</button>
+            <button class="ctrl-btn mode-btn" data-mode="5">☀ Lunar Day Vis %</button>
+            <button class="ctrl-btn mode-btn" data-mode="6">❄ Ice Cold-Traps</button>
+            <button class="ctrl-btn mode-btn" data-mode="7">📡 Earth Comms DTE</button>
+          </div>
+        </div>
+
+        <div class="row-2">
+          <button class="ctrl-btn" id="animSunBtn">▶ Orbit Sun</button>
+          <button class="ctrl-btn" id="animCamBtn">↻ Spin 3D</button>
+        </div>
+        <div class="row-2">
+          <button class="ctrl-btn active" id="pinsBtn">Pins: On</button>
+          <button class="ctrl-btn" id="resetCamBtn">Reset Camera</button>
+        </div>
+
+        <div class="telemetry" id="telemetry">
+          <div><span class="k">Cursor:</span> hover terrain to inspect</div>
+          <div><span class="k">Elevation:</span> —</div>
+          <div><span class="k">Slope (+2σ):</span> —</div>
+          <div><span class="k">Peak Temp:</span> —</div>
+          <div><span class="k">Earth DTE / Solar:</span> —</div>
         </div>
       </div>
 
-      <div class="row-2">
-        <button class="ctrl-btn" id="animSunBtn">▶ Orbit Sun</button>
-        <button class="ctrl-btn" id="animCamBtn">↻ Spin 3D</button>
-      </div>
-      <div class="row-2">
-        <button class="ctrl-btn active" id="pinsBtn">Pins: On</button>
-        <button class="ctrl-btn" id="resetCamBtn">Reset Camera</button>
+      <div class="insp-pane" id="pane-rover">
+        <div class="section-box">
+          <div class="section-title">
+            <span>Artemis Rover Simulator (A*)</span>
+            <span id="routeStepHint" style="font-size:10.5px; color:#94a3b8; text-transform:none;">Ready</span>
+          </div>
+          <div class="row-2">
+            <button class="ctrl-btn" id="routePickBtn">Plot Start → Goal</button>
+            <button class="ctrl-btn" id="driveRoverBtn">▶ Drive Rover</button>
+          </div>
+          <div class="row-2">
+            <button class="ctrl-btn" id="presetRouteBtn">Demo Traverse</button>
+            <button class="ctrl-btn" id="loopRouteBtn">↺ Sample Loop</button>
+          </div>
+          <div class="row-2">
+            <button class="ctrl-btn" id="clearRouteBtn">Clear Route</button>
+            <button class="ctrl-btn" id="artemisWindowBtn">Artemis III Date</button>
+          </div>
+          <div class="ctrl-group">
+            <label><span>Max Rover Slope Limit</span><strong id="maxSlopeVal">15.0°</strong></label>
+            <input id="maxSlopeSlider" type="range" min="8" max="25" step="0.5" value="15" />
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:2px;">
+            <button class="ctrl-btn" id="exportGeojsonBtn" title="Download RFC 7946 GeoJSON traverse + waypoints for QGIS">⬇ GeoJSON</button>
+            <button class="ctrl-btn" id="exportGpxBtn" title="Download GPX 1.1 mission track + telemetry">⬇ GPX</button>
+            <button class="ctrl-btn" id="exportCsvBtn" title="Download waypoint telemetry CSV table">⬇ CSV</button>
+          </div>
+        </div>
+
+        <div class="section-box">
+          <div class="section-title">
+            <span>Artemis Mission Ops Clock (UTC)</span>
+            <span id="evaEarthBadge" style="font-size:10px; font-weight:700; color:#4ade80;">READY</span>
+          </div>
+          <div class="row-2" style="align-items:center;">
+            <input id="evaDateInput" type="date" value="2027-09-15" style="background:#141c2b; color:#e9eff8; border:1px solid #222e44; border-radius:7px; padding:5px 7px; font-size:11.3px; width:100%;" />
+            <button class="ctrl-btn" id="playEvaBtn">▶ Play 7-Day EVA</button>
+          </div>
+          <div class="ctrl-group">
+            <label><span id="evaClockUtc">2027-09-15 00:00 UTC</span><strong id="evaHourVal">T+0h</strong></label>
+            <input id="evaHourSlider" type="range" min="0" max="168" step="1" value="0" />
+          </div>
+          <div id="evaEphemLine" style="font-family: ui-monospace, monospace; font-size:10.6px; color:#9ecbff; line-height:1.45;">
+            Pick date or scrub 7-day EVA clock for real Sun &amp; Earth ephemeris
+          </div>
+        </div>
       </div>
 
-      <div class="ctrl-group" id="lmGroup">
-        <label><span>Landmarks (click to focus)</span></label>
-        <div class="landmark-list" id="lmList"></div>
-      </div>
-
-      <div class="telemetry" id="telemetry">
-        <div><span class="k">Cursor:</span> hover terrain to inspect</div>
-        <div><span class="k">Elevation:</span> —</div>
-        <div><span class="k">Slope (+2σ):</span> —</div>
-        <div><span class="k">Peak Temp:</span> —</div>
-        <div><span class="k">Earth DTE / Solar:</span> —</div>
+      <div class="insp-pane" id="pane-sites">
+        <div class="ctrl-group">
+          <label><span>All Loaded Sites</span></label>
+          {site_pills_block}
+        </div>
+        <div class="ctrl-group" id="lmGroup">
+          <label><span>Landmarks (click to focus)</span></label>
+          <div class="landmark-list" id="lmList"></div>
+        </div>
       </div>
     </aside>
   </div>
+  </section>
   {"" if not enable_ml_lab else '''
-  <section class="ml-lab" id="mlLabSection">
+  <section class="ml-lab tab-hidden" id="mlLabSection">
     <div class="ml-head">
       <h2>🧠 ML Lab — Live In-Browser Neural SFS <span class="ml-badge">Multi-World Foundation v2 · 7-World 0-GT · 1.03M Params · ONNX WASM</span></h2>
       <span id="mlStatus" style="font-family:ui-monospace,monospace;font-size:11.8px;color:#c4b5fd;">Ready · Runs 100% inside your browser (zero server!)</span>
@@ -2397,6 +2486,7 @@ function loadSite(idx) {{
   uploadAuxTexture(s, Math.min(12.0, s.defaultEl));
   buildLandmarksUI();
   updateLayerLegend();
+  if (typeof window._syncSiteSelectors === "function") window._syncSiteSelectors(idx);
   if (typeof window._syncGlobeToSite === "function") window._syncGlobeToSite(idx);
   render();
 }}
@@ -2641,6 +2731,88 @@ window.addEventListener("pointermove", e => {{ if (scrubbingProfile) scrubProfil
 window.addEventListener("pointerup", () => {{ scrubbingProfile = false; }});
 
 // --- Controls Wiring ---
+const siteQuickSelect = document.getElementById("siteQuickSelect");
+const featuredChipsEl = document.getElementById("featuredChips");
+const FEATURED_KEYS = [
+  ["shackleton_psr", "🌑 Shackleton PSR"],
+  ["apollo11", "🌕 Apollo 11"],
+  ["mars_jezero", "🔴 Mars Jezero"],
+  ["mercury_caloris", "☿ Mercury Caloris"],
+  ["reiner_gamma", "✨ Reiner Gamma"],
+];
+function syncSiteSelectors(idx) {{
+  if (siteQuickSelect) {{
+    if (siteQuickSelect.options.length !== DECODED.length) {{
+      siteQuickSelect.innerHTML = "";
+      DECODED.forEach((s, i) => {{
+        const opt = document.createElement("option");
+        opt.value = String(i);
+        opt.textContent = s.title;
+        siteQuickSelect.appendChild(opt);
+      }});
+    }}
+    siteQuickSelect.value = String(idx);
+  }}
+  if (featuredChipsEl) {{
+    if (featuredChipsEl.children.length === 0) {{
+      FEATURED_KEYS.forEach(([k, lbl]) => {{
+        const matchIdx = DECODED.findIndex(x => (x.key || "").includes(k) || (x.title || "").toLowerCase().includes(k.replace("_", " ")));
+        if (matchIdx >= 0) {{
+          const b = document.createElement("button");
+          b.className = "feat-chip";
+          b.dataset.idx = String(matchIdx);
+          b.textContent = lbl;
+          b.addEventListener("click", () => {{
+            document.querySelectorAll(".site-pill").forEach((el, j) => el.classList.toggle("active", j === matchIdx));
+            loadSite(matchIdx);
+          }});
+          featuredChipsEl.appendChild(b);
+        }}
+      }});
+    }}
+    featuredChipsEl.querySelectorAll(".feat-chip").forEach(ch => {{
+      ch.classList.toggle("active", parseInt(ch.dataset.idx, 10) === idx);
+    }});
+  }}
+  document.querySelectorAll(".site-pill").forEach((el, j) => el.classList.toggle("active", j === idx));
+}}
+window._syncSiteSelectors = syncSiteSelectors;
+if (siteQuickSelect) {{
+  siteQuickSelect.addEventListener("change", (e) => {{
+    const idx = parseInt(e.target.value, 10);
+    if (!Number.isNaN(idx)) loadSite(idx);
+  }});
+}}
+
+// Top-level Workspace Tabs (3D Terrain | 18-World Globe | Live ML Lab)
+window.setMainWorkspace = function(ws) {{
+  const wsTerrain = document.getElementById("wsTerrain");
+  const wsGlobe = document.getElementById("globeShowcase");
+  const wsMl = document.getElementById("mlLabSection");
+  if (wsTerrain) wsTerrain.classList.toggle("tab-hidden", ws !== "terrain");
+  if (wsGlobe) wsGlobe.classList.toggle("tab-hidden", ws !== "globe");
+  if (wsMl) wsMl.classList.toggle("tab-hidden", ws !== "ml");
+  document.querySelectorAll(".main-tab").forEach(btn => {{
+    btn.classList.toggle("active", btn.dataset.ws === ws);
+  }});
+  requestAnimationFrame(() => {{
+    if (ws === "terrain") {{ render(); }}
+    if (ws === "globe" && typeof window._renderGlobe === "function") {{ window._renderGlobe(); }}
+  }});
+}};
+document.querySelectorAll(".main-tab").forEach(btn => {{
+  btn.addEventListener("click", () => window.setMainWorkspace(btn.dataset.ws));
+}});
+
+// Right Inspector Sub-Tabs (Explore | Rover | Sites)
+document.querySelectorAll(".insp-tab").forEach(btn => {{
+  btn.addEventListener("click", () => {{
+    const p = btn.dataset.pane;
+    document.querySelectorAll(".insp-tab").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".insp-pane").forEach(el => el.classList.toggle("active", el.id === `pane-${{p}}`));
+  }});
+}});
+
 document.querySelectorAll(".site-pill").forEach(btn => {{
   btn.addEventListener("click", () => {{
     document.querySelectorAll(".site-pill").forEach(b => b.classList.remove("active"));
@@ -3113,6 +3285,7 @@ void main() {{
       if (existing >= 0) {{
         document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === existing));
         loadSite(existing);
+        if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
         return;
       }}
       try {{
@@ -3138,6 +3311,7 @@ void main() {{
         }}
         document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === newIdx));
         loadSite(newIdx);
+        if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
       }} catch (e) {{
         gSubReadout.textContent = `Failed to load tile: ${{e}}`;
       }}
@@ -3173,7 +3347,7 @@ void main() {{
     }}
 
     let gYaw = 0.25, gPitch = -0.35; // Start showing Nearside + South Pole nicely
-    let gDist = 2.75;
+    let gDist = 3.25;
     let gLastMVP = null, gEye = [0, 0, 2.75];
     let gDrag = false, gMoved = false, gLx = 0, gLy = 0;
     let atlasEntries = [];
@@ -3228,6 +3402,7 @@ void main() {{
         b.addEventListener("click", () => {{
           document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === i));
           loadSite(i);
+          if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
         }});
         mwBtns.appendChild(b);
       }}
@@ -3269,6 +3444,7 @@ void main() {{
           onClick: () => {{
             document.querySelectorAll(".site-pill").forEach((el, k) => el.classList.toggle("active", k === idx));
             loadSite(idx);
+            if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
           }},
         }});
       }});
@@ -3319,7 +3495,7 @@ void main() {{
     }}
 
     function renderGlobe() {{
-      if (gShowcase.classList.contains("collapsed")) return;
+      if (gShowcase.classList.contains("collapsed") || gShowcase.classList.contains("tab-hidden")) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.max(1, Math.floor(gStage.clientWidth * dpr));
       const h = Math.max(1, Math.floor(gStage.clientHeight * dpr));
@@ -3460,6 +3636,7 @@ void main() {{
       }})
       .catch(() => {{}});
 
+    window._renderGlobe = renderGlobe;
     syncGlobeToSite(0);
     renderGlobe();
   }})();
@@ -3946,7 +4123,8 @@ if (ML_LAB_ENABLED) {{
       else {{ DECODED.push(mlSite); idx = DECODED.length - 1; }}
       loadSite(idx);
       if (!splitEnabled) {{ splitEnabled = true; updateSplitVisuals(); render(); }}
-      document.getElementById("vpWrap").scrollIntoView({{ behavior: "smooth", block: "center" }});
+      if (typeof window.setMainWorkspace === "function") window.setMainWorkspace("terrain");
+      window.scrollTo({{ top: 0, behavior: "smooth" }});
     }});
   }})();
 }}
