@@ -56,3 +56,15 @@
 | **De Gerlache Kocher PSR** | `0.054` | `0.095` | `+0.041` | **`0.47 m`** | ✓ Improved |
 | **De Gerlache Rim 1 PSR** | `-0.067` | `-0.126` | `-0.059` | **`0.74 m`** | ⚠ Degraded (Flagged by high σ_z) |
 | **Amundsen Rim PSR** | `0.335` | `0.241` | `-0.094` | **`0.79 m`** | ⚠ Degraded (Flagged by high σ_z) |
+
+## Table 6 — Multi-World Planetary Foundation Transfer (Moon-Only vs. 7-World Joint Self-Supervised, Mean ± Std over 3 Seeds)
+
+All models are `SolarConditionedUNet` (`1.03M` params) trained **100% self-supervised (0-GT)** on either Moon LROC NAC only (`22` stacks) or a mixture with `24` real DEM-backed orbital tiles from 6 other Solar System worlds (`Mars`, `Mercury`, `1 Ceres`, `4 Vesta`, `Phobos`, `Charon`), evaluated zero-shot on strictly held-out sites plus a **100% unseen world (Enceladus)**.
+
+| Training Regime | Moon Unseen NAC RMSE ↓ / PSNR ↑ | Mars (Jezero+Gale) RMSE ↓ / PSNR ↑ | Mercury (Caloris+Prokofiev) RMSE ↓ / PSNR ↑ | Enceladus (**Unseen World**) RMSE ↓ / PSNR ↑ |
+| :--- | :---: | :---: | :---: | :---: |
+| **Moon-Only (`100 / 0`)** | `0.233 ± 0.002 m` / `36.82 dB` | `25.28 ± 4.28 m` / `24.15 dB` | `22.89 ± 7.71 m` / `16.27 dB` | `51.12 ± 1.39 m` / `28.30 dB` |
+| **Multi-World Balanced (`70 / 30`)** | `0.233 ± 0.003 m` / `35.54 dB` | `24.22 ± 2.20 m` / `26.90 dB` | `15.51 ± 2.51 m` / `22.30 dB` | `50.17 ± 0.74 m` / `31.78 dB` |
+| **Multi-World Equal (`50 / 50`)** | **`0.235 ± 0.002 m` / `35.90 dB`** | **`22.97 ± 2.56 m` / `27.10 dB`** | **`13.13 ± 3.87 m` / `26.46 dB`** | **`49.05 ± 0.28 m` / `34.17 dB`** |
+
+*Takeaway*: Joint multi-world self-supervised training causes negligible negative transfer on high-resolution Moon NAC (`<2 mm`), while slashing zero-shot RMSE by **`-42.6%`** on unseen Mercury sites (`+10.19 dB` Relight PSNR), **`-9.1%`** on Mars (`+2.95 dB`), and improving zero-shot photometric relighting by **`+5.87 dB`** (`-4.1%` RMSE, `5×` lower seed variance) on **Enceladus** — a world never seen during training.

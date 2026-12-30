@@ -911,7 +911,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
   {"" if not enable_ml_lab else '''
   <section class="ml-lab" id="mlLabSection">
     <div class="ml-head">
-      <h2>🧠 ML Lab — Live In-Browser Neural SFS <span class="ml-badge">SolarConditionedUNet · 1.03M Params · ONNX WASM</span></h2>
+      <h2>🧠 ML Lab — Live In-Browser Neural SFS <span class="ml-badge">Multi-World Foundation v2 · 7-World 0-GT · 1.03M Params · ONNX WASM</span></h2>
       <span id="mlStatus" style="font-family:ui-monospace,monospace;font-size:11.8px;color:#c4b5fd;">Ready · Runs 100% inside your browser (zero server!)</span>
     </div>
     <div class="ml-flow">
@@ -984,7 +984,7 @@ lunarsfs shadowcam                                 # Real NASA ShadowCam Shackle
       </div>
     </div>
     <div class="ml-kpis" id="mlKpis">
-      <div class="ml-kpi">Model: <strong>solar_unet_v1.onnx (3.96 MB)</strong></div>
+      <div class="ml-kpi">Model: <strong>solar_unet_v1.onnx (Multi-World v2 · 3.96 MB)</strong></div>
       <div class="ml-kpi">Latency: <strong id="mlKpiMs">—</strong></div>
       <div class="ml-kpi">Sub-LOLA Relief RMS: <strong id="mlKpiRms">—</strong></div>
       <div class="ml-kpi">Mean Uncertainty σ_z: <strong id="mlKpiSig">—</strong></div>

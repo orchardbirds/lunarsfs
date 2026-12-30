@@ -1,0 +1,104 @@
+{
+  "v1_old": {
+    "Moon (Unseen NAC)": {
+      "rmse_m": 0.242367592950662,
+      "prior_rmse_m": 0.24064167588949203,
+      "rmse_impr_pct": -0.7172145285268586,
+      "normal_mae_deg": 1.4088903665542603,
+      "hf_corr_r": 0.007177876183249519,
+      "relight_psnr_db": 33.350547423145535
+    },
+    "Mars (Jezero+Gale)": {
+      "rmse_m": 36.24565505981445,
+      "prior_rmse_m": 15.4468674659729,
+      "rmse_impr_pct": -134.64728456859046,
+      "normal_mae_deg": 3.132336378097534,
+      "hf_corr_r": 0.13331348173238236,
+      "relight_psnr_db": 23.81627835919956
+    },
+    "Mercury (Caloris+Prokofiev)": {
+      "rmse_m": 61.87229919433594,
+      "prior_rmse_m": 7.486035108566284,
+      "rmse_impr_pct": -726.5029257414964,
+      "normal_mae_deg": 5.191794157028198,
+      "hf_corr_r": -0.021819891759918542,
+      "relight_psnr_db": 20.39427604850531
+    },
+    "Enceladus (UNSEEN WORLD)": {
+      "rmse_m": 85.83713022867839,
+      "prior_rmse_m": 48.055277506510414,
+      "rmse_impr_pct": -78.62165132029334,
+      "normal_mae_deg": 8.03908395767212,
+      "hf_corr_r": -0.0894178528874916,
+      "relight_psnr_db": 25.85876519023539
+    }
+  },
+  "mw_70_30_420": {
+    "Moon (Unseen NAC)": {
+      "rmse_m": 0.23584037522474924,
+      "prior_rmse_m": 0.24064167588949203,
+      "rmse_impr_pct": 1.9952074581410664,
+      "normal_mae_deg": 1.4275487959384918,
+      "hf_corr_r": 0.1458865358316491,
+      "relight_psnr_db": 35.00567967049354
+    },
+    "Mars (Jezero+Gale)": {
+      "rmse_m": 24.940581798553467,
+      "prior_rmse_m": 15.4468674659729,
+      "rmse_impr_pct": -61.46045049906576,
+      "normal_mae_deg": 1.6754373610019684,
+      "hf_corr_r": -0.3060312824149652,
+      "relight_psnr_db": 27.176771823260864
+    },
+    "Mercury (Caloris+Prokofiev)": {
+      "rmse_m": 12.754593133926392,
+      "prior_rmse_m": 7.486035108566284,
+      "rmse_impr_pct": -70.37848405668424,
+      "normal_mae_deg": 1.3450403213500977,
+      "hf_corr_r": 0.0076473365878905256,
+      "relight_psnr_db": 26.490473773894653
+    },
+    "Enceladus (UNSEEN WORLD)": {
+      "rmse_m": 50.40472920735677,
+      "prior_rmse_m": 48.055277506510414,
+      "rmse_impr_pct": -4.889060729132322,
+      "normal_mae_deg": 5.419222990671794,
+      "hf_corr_r": -0.07218632950826627,
+      "relight_psnr_db": 31.718656363209192
+    }
+  },
+  "mw_50_50_600": {
+    "Moon (Unseen NAC)": {
+      "rmse_m": 0.2385037528971831,
+      "prior_rmse_m": 0.24064167588949203,
+      "rmse_impr_pct": 0.8884259072774764,
+      "normal_mae_deg": 1.623173659046491,
+      "hf_corr_r": 0.14629733989744886,
+      "relight_psnr_db": 34.12951365702228
+    },
+    "Mars (Jezero+Gale)": {
+      "rmse_m": 29.069478511810303,
+      "prior_rmse_m": 15.4468674659729,
+      "rmse_impr_pct": -88.19012059141403,
+      "normal_mae_deg": 1.86531263589859,
+      "hf_corr_r": -0.25636120051341693,
+      "relight_psnr_db": 26.62096013257735
+    },
+    "Mercury (Caloris+Prokofiev)": {
+      "rmse_m": 25.252991676330566,
+      "prior_rmse_m": 7.486035108566284,
+      "rmse_impr_pct": -237.3346679530466,
+      "normal_mae_deg": 2.218519449234009,
+      "hf_corr_r": 0.03505676309897159,
+      "relight_psnr_db": 24.27754547587124
+    },
+    "Enceladus (UNSEEN WORLD)": {
+      "rmse_m": 49.288979848225914,
+      "prior_rmse_m": 48.055277506510414,
+      "rmse_impr_pct": -2.567256721279698,
+      "normal_mae_deg": 5.349622964859009,
+      "hf_corr_r": -0.04864958752808332,
+      "relight_psnr_db": 34.778255848863694
+    }
+  }
+}

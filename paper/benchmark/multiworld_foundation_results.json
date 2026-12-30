@@ -1,0 +1,159 @@
+{
+  "seeds": [
+    42,
+    123,
+    2026
+  ],
+  "summary": {
+    "Moon-Only (100/0)": {
+      "Moon (Unseen NAC)": {
+        "rmse_m_mean": 0.23260837462213305,
+        "rmse_m_std": 0.0018974157085462802,
+        "rmse_impr_pct_mean": 3.338281964973703,
+        "rmse_impr_pct_std": 0.7884817668868171,
+        "normal_mae_deg_mean": 1.471694451239374,
+        "normal_mae_deg_std": 0.024175629671670286,
+        "hf_corr_r_mean": 0.22077461174283494,
+        "hf_corr_r_std": 0.031646869166966476,
+        "relight_psnr_db_mean": 36.81608953514788,
+        "relight_psnr_db_std": 0.5694129504013626
+      },
+      "Mars (Jezero+Gale)": {
+        "rmse_m_mean": 25.281973838806152,
+        "rmse_m_std": 4.281250015926912,
+        "rmse_impr_pct_mean": -63.67056087546907,
+        "rmse_impr_pct_std": 27.71597644323633,
+        "normal_mae_deg_mean": 1.7278719544410706,
+        "normal_mae_deg_std": 0.2076666490092596,
+        "hf_corr_r_mean": -0.2795176506066674,
+        "hf_corr_r_std": 0.07587491681291192,
+        "relight_psnr_db_mean": 24.151790749490562,
+        "relight_psnr_db_std": 0.6360631818796777
+      },
+      "Mercury (Caloris+Prokofiev)": {
+        "rmse_m_mean": 22.88614511489868,
+        "rmse_m_std": 7.70806257655075,
+        "rmse_impr_pct_mean": -205.7178242583158,
+        "rmse_impr_pct_std": 102.96588212297874,
+        "normal_mae_deg_mean": 1.7114188472429912,
+        "normal_mae_deg_std": 0.2406911926885157,
+        "hf_corr_r_mean": 0.010654228382493547,
+        "hf_corr_r_std": 0.012433471881062945,
+        "relight_psnr_db_mean": 16.272332659873843,
+        "relight_psnr_db_std": 0.4276936572383013
+      },
+      "Enceladus (UNSEEN WORLD)": {
+        "rmse_m_mean": 51.12142774793836,
+        "rmse_m_std": 1.385885333501789,
+        "rmse_impr_pct_mean": -6.380465165376598,
+        "rmse_impr_pct_std": 2.883939923797199,
+        "normal_mae_deg_mean": 5.545531723234389,
+        "normal_mae_deg_std": 0.1182750073883792,
+        "hf_corr_r_mean": -0.032507944573638564,
+        "hf_corr_r_std": 0.007695053156444144,
+        "relight_psnr_db_mean": 28.30124903831307,
+        "relight_psnr_db_std": 0.3840775153844536
+      }
+    },
+    "Multi-World Balanced (70/30)": {
+      "Moon (Unseen NAC)": {
+        "rmse_m_mean": 0.23330331469575563,
+        "rmse_m_std": 0.0028576370317158137,
+        "rmse_impr_pct_mean": 3.0494957097201194,
+        "rmse_impr_pct_std": 1.1875071370705514,
+        "normal_mae_deg_mean": 1.4166632923814986,
+        "normal_mae_deg_std": 0.013650681441745083,
+        "hf_corr_r_mean": 0.2021947985039032,
+        "hf_corr_r_std": 0.0499367853736468,
+        "relight_psnr_db_mean": 35.53520780989232,
+        "relight_psnr_db_std": 0.6243051562898413
+      },
+      "Mars (Jezero+Gale)": {
+        "rmse_m_mean": 24.220142364501953,
+        "rmse_m_std": 2.1956934236300603,
+        "rmse_impr_pct_mean": -56.79647129438433,
+        "rmse_impr_pct_std": 14.214490389373836,
+        "normal_mae_deg_mean": 1.6506457130114238,
+        "normal_mae_deg_std": 0.11083061120054329,
+        "hf_corr_r_mean": -0.27726753603640447,
+        "hf_corr_r_std": 0.02864687560298287,
+        "relight_psnr_db_mean": 26.901622889861727,
+        "relight_psnr_db_std": 0.25735440815840943
+      },
+      "Mercury (Caloris+Prokofiev)": {
+        "rmse_m_mean": 15.50858990351359,
+        "rmse_m_std": 2.506375675486895,
+        "rmse_impr_pct_mean": -107.16692736209843,
+        "rmse_impr_pct_std": 33.48068075409529,
+        "normal_mae_deg_mean": 1.567012866338094,
+        "normal_mae_deg_std": 0.21478146472647947,
+        "hf_corr_r_mean": 0.0263138630725309,
+        "hf_corr_r_std": 0.03405999168952636,
+        "relight_psnr_db_mean": 22.30370357707655,
+        "relight_psnr_db_std": 3.628464484268948
+      },
+      "Enceladus (UNSEEN WORLD)": {
+        "rmse_m_mean": 50.165832095676,
+        "rmse_m_std": 0.7430006252583916,
+        "rmse_impr_pct_mean": -4.39193091514174,
+        "rmse_impr_pct_std": 1.5461374146840203,
+        "normal_mae_deg_mean": 5.4267641173468695,
+        "normal_mae_deg_std": 0.049500536540742275,
+        "hf_corr_r_mean": -0.04845674068569784,
+        "hf_corr_r_std": 0.02170468957117795,
+        "relight_psnr_db_mean": 31.7823175558885,
+        "relight_psnr_db_std": 0.15307604900360397
+      }
+    },
+    "Multi-World Equal (50/50)": {
+      "Moon (Unseen NAC)": {
+        "rmse_m_mean": 0.23453261165155304,
+        "rmse_m_std": 0.0016353049213893478,
+        "rmse_impr_pct_mean": 2.538654447381074,
+        "rmse_impr_pct_std": 0.6795601554303937,
+        "normal_mae_deg_mean": 1.451737533013026,
+        "normal_mae_deg_std": 0.10216410292183085,
+        "hf_corr_r_mean": 0.1959365434272751,
+        "hf_corr_r_std": 0.03004760838684828,
+        "relight_psnr_db_mean": 35.903627871221715,
+        "relight_psnr_db_std": 0.5447092731325143
+      },
+      "Mars (Jezero+Gale)": {
+        "rmse_m_mean": 22.96515639623006,
+        "rmse_m_std": 2.5551169281657633,
+        "rmse_impr_pct_mean": -48.67193724385769,
+        "rmse_impr_pct_std": 16.54132795966234,
+        "normal_mae_deg_mean": 1.6108043889204662,
+        "normal_mae_deg_std": 0.1938870906839566,
+        "hf_corr_r_mean": -0.232192132521256,
+        "hf_corr_r_std": 0.04067345946522245,
+        "relight_psnr_db_mean": 27.09970347597846,
+        "relight_psnr_db_std": 0.3131695281481631
+      },
+      "Mercury (Caloris+Prokofiev)": {
+        "rmse_m_mean": 13.126355568567911,
+        "rmse_m_std": 3.8683693927519816,
+        "rmse_impr_pct_mean": -75.34455211730733,
+        "rmse_impr_pct_std": 51.67447240425461,
+        "normal_mae_deg_mean": 1.430126001437505,
+        "normal_mae_deg_std": 0.2710816154990789,
+        "hf_corr_r_mean": 0.051041518114156866,
+        "hf_corr_r_std": 0.027034438159685276,
+        "relight_psnr_db_mean": 26.461932394160538,
+        "relight_psnr_db_std": 1.6151738772490534
+      },
+      "Enceladus (UNSEEN WORLD)": {
+        "rmse_m_mean": 49.052419874403206,
+        "rmse_m_std": 0.28190803381027724,
+        "rmse_impr_pct_mean": -2.074990343688487,
+        "rmse_impr_pct_std": 0.5866328287711688,
+        "normal_mae_deg_mean": 5.297764407263862,
+        "normal_mae_deg_std": 0.05250022645292721,
+        "hf_corr_r_mean": -0.059302679197097724,
+        "hf_corr_r_std": 0.011619831929513125,
+        "relight_psnr_db_mean": 34.17455406858622,
+        "relight_psnr_db_std": 1.0449480290827386
+      }
+    }
+  }
+}
